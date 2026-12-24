@@ -1,0 +1,12 @@
+schema = 1
+date = 2026-12-24
+
+[[feat]]
+scope = "core"
+summary = "Initialize workspace with pure kalita-core crate"
+breaking = false
+details = [
+  "Add pure state machine, versioned journal records (VERSION = 1), unloading planner, and port traits.",
+  "Cover kalita-core at 100% line coverage with crash-recovery and randomized invariant tests.",
+]
+refs = ["b479914"]

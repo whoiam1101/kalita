@@ -1,5 +1,5 @@
 minimum_pre_commit_version: "4.0.0"
-default_install_hook_types: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 
 repos:
@@ -48,12 +48,29 @@ repos:
 
   - repo: local
     hooks:
-      - id: max-file-lines
-        name: max 500 lines per Rust file
+      - id: changelog-schema
+        name: validate dated changelog TOML schema
         language: system
-        entry: >-
-          python3 -c 'import sys; bad = [(p, n) for p in sys.argv[1:] if (n := sum(1 for _ in open(p, encoding="utf-8"))) > 500]; [print(f"{p}: {n} lines (max 500)") for p, n in bad]; sys.exit(1 if bad else 0)'
-        types: [rust]
+        entry: python3 -B scripts/check_changelog.py
+        files: ^(changelog/|scripts/check_changelog\.py$)
+        pass_filenames: false
+      - id: repo-rules
+        name: check file size, Rust headers, crate boundaries, and core purity
+        language: system
+        entry: python3 -B scripts/check_repo_rules.py
+        files: ^((crates|scripts)/.*\.(rs|py)|crates/[^/]+/Cargo\.toml)$
+        pass_filenames: false
+      - id: hook-tests
+        name: run custom hook unit tests
+        language: system
+        entry: python3 -B -m unittest discover -s scripts -p test_*.py
+        files: ^scripts/.*\.py$
+        pass_filenames: false
+      - id: commit-msg-format
+        name: validate commit message format
+        language: system
+        entry: python3 -B scripts/check_commit_msg.py
+        stages: [commit-msg]
       - id: fmt
         name: cargo fmt
         language: system

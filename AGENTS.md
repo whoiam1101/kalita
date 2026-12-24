@@ -9,3 +9,4 @@ Run `just check` before finishing.
 - Start every Rust file with a brief C-style header doc (`/*! ... */`) and keep every source file at most 500 lines.
 - Follow the commit message format in [CONTRIBUTING.md](CONTRIBUTING.md) (`<type>(<scope>): <summary>`, optional body
   and issue footer, max 10 lines).
+- Log behavior, architecture, docs, or tooling changes in [changelog/](changelog/README.md) using the dated TOML schema.
