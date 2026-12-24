@@ -27,6 +27,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # crate-ci/typos tags sub-crates (e.g. varcon-core-v5.0.8) in the same monorepo.
+      - dependency-name: https://github.com/crate-ci/typos
+        update-types: [version-update:semver-major]
     groups:
       hooks:
         patterns: ["*"]
