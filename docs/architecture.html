@@ -1,0 +1,313 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>Kalita: архитектура</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1726);--ink:light-dark(#10223a,#e8f1f8);--sky:light-dark(#4fb3e8,#14405f);--box:light-dark(#fff,#0b1726);--soft:light-dark(#e6f4fc,#12263c);--line:light-dark(#b9d6e6,#2b4a66);--hot:light-dark(#c94f00,#ff9a4d);--hotbg:light-dark(#ff7a1a,#ff8a33)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Onest,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.in{max-width:1160px;margin:auto}.sky{background:var(--sky)}.soft{background:var(--soft)}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.08;margin:0 0 14px;font-weight:600;max-width:20ch}h2{font-size:clamp(25px,3vw,33px);line-height:1.15;margin:0 0 14px;font-weight:600;max-width:32ch}h3{font-size:19px;margin:26px 0 6px;font-weight:600}
+p,li{max-width:70ch}p{margin:0 0 12px}ul,ol{padding-left:22px;margin:0 0 12px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.87em}code{overflow-wrap:anywhere}pre{overflow-x:auto;background:var(--soft);padding:16px;border-radius:8px;font-size:13px;line-height:1.5;margin:0 0 14px}.soft pre{background:var(--box)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}th{font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:12px 48px}
+figure{margin:20px 0 0;background:var(--box);border-radius:12px;padding:16px}svg{display:block;width:100%;min-width:820px;height:auto}figcaption{font-size:15px;margin-top:8px}
+svg text{fill:var(--ink);font:13px Onest,system-ui,sans-serif}svg .t{font-weight:600;font-size:16px}.b{fill:var(--box);stroke:var(--ink);stroke-width:1.5}.h{fill:var(--soft);stroke:none}.d{fill:none;stroke:var(--ink);stroke-dasharray:6 5}.a{fill:none;stroke:var(--ink);stroke-width:1.6;marker-end:url(#m)}
+.on .b{stroke:var(--hotbg);stroke-width:4}.on.a,.on .a{stroke:var(--hotbg);stroke-width:3.5}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:0;border-radius:8px;background:var(--ink);color:var(--bg);cursor:pointer}button:focus-visible{outline:3px solid var(--hotbg);outline-offset:2px}
+#say{min-height:5.2em;margin:12px 0 0}#say b{color:var(--hot)}
+.bar{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:4px 14px;align-items:center;margin:8px 0}.bar i{display:block;height:24px;background:var(--sky);border-radius:3px}.bar .me{background:var(--hotbg)}.bar span{display:flex;gap:8px;align-items:center;white-space:nowrap}
+nav{display:flex;gap:18px;overflow-x:auto;margin-top:18px}nav a{color:inherit;flex:none;padding:8px 0}a{color:inherit}
+@media(max-width:600px){table{font-size:14px}.bar{grid-template-columns:1fr}}
+</style></head><body>
+<header class="band sky"><div class="in"><h1>Kalita: автомат, журнал и один bash</h1>
+<p>Модель сама решает, как работать, сколько ждать и что помнить. Ядро отвечает за другое: ничего не потерять, не выполнить команду дважды и не зависнуть. IPython в ядро не входит, но подключается вместо bash без его изменения.</p>
+<figure><div class="scroll"><svg viewBox="0 0 1080 540" role="img" aria-label="Схема: интерфейс, ядро внутри хоста, журнал, контекст, модель и исполнитель">
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>
+<rect class="h" x="240" y="30" width="515" height="480" rx="12"/><text x="258" y="56">Хост: потоки, файлы, таймеры</text>
+<g id="ui"><rect class="b" x="20" y="110" width="170" height="100" rx="8"/><text class="t" x="36" y="142">Интерфейс</text><text x="36" y="166">TUI или запуск</text><text x="36" y="184">без экрана</text></g>
+<g id="core"><rect class="b" x="380" y="90" width="240" height="165" rx="8"/><text class="t" x="398" y="122">Ядро</text><text x="398" y="146">чистый автомат,</text><text x="398" y="164">без ввода-вывода</text><text x="398" y="200">вход → записи + действия</text></g>
+<g id="jr"><rect class="b" x="270" y="385" width="205" height="100" rx="8"/><text class="t" x="286" y="416">journal.jsonl</text><text x="286" y="440">источник истины,</text><text x="286" y="458">только дозапись</text></g>
+<g id="tr"><rect class="b" x="525" y="385" width="205" height="100" rx="8"/><text class="t" x="541" y="416">transcript.json</text><text x="541" y="440">память модели,</text><text x="541" y="458">модель её правит</text></g>
+<g id="mo"><rect class="b" x="850" y="80" width="210" height="110" rx="8"/><text class="t" x="866" y="112">Модель</text><text x="866" y="136">адаптер API: Wire</text><text x="866" y="154">и потоковый ответ</text></g>
+<rect class="d" x="830" y="285" width="240" height="225" rx="12"/><text x="846" y="308">Песочница на каждый вызов</text>
+<g id="sh"><rect class="b" x="850" y="325" width="210" height="85" rx="8"/><text class="t" x="866" y="355">Исполнитель</text><text x="866" y="379">новый bash на вызов</text></g>
+<g id="fs"><rect class="b" x="850" y="440" width="210" height="52" rx="8"/><text class="t" x="866" y="472">Файлы проекта</text></g>
+<path id="a1" class="a" d="M190 140H378"/><text x="250" y="131">ввод</text><path id="a2" class="a" d="M380 180H192"/><text x="250" y="199">события</text>
+<path id="a3" class="a" d="M620 115H848"/><text x="645" y="106">Ask: контекст</text><path id="a4" class="a" d="M850 155H622"/><text x="645" y="174">Reply</text>
+<path id="a5" class="a" d="M430 255V383"/><text x="318" y="318">сначала запись</text>
+<path id="a6" class="a" d="M560 255V383"/><text x="484" y="348">зеркало</text><path id="a7" class="a" d="M595 385V257"/><text x="604" y="318">правка</text>
+<path id="a8" class="a" d="M620 205H800V350H848"/><text x="645" y="199">Run: команда</text><path id="a9" class="a" d="M850 380H775V235H622"/><text x="645" y="254">результат</text>
+<path id="a10" class="a" d="M880 410V426H732"/><text x="765" y="444">меняет</text>
+</svg></div>
+<p id="say" aria-live="polite"></p><div class="ctl"><button id="prev">Назад</button><button id="next">Следующий шаг</button><span id="num"></span></div></figure>
+<nav><a href="#src">Что взято из статьи</a><a href="#bash">bash или IPython</a><a href="#scope">Границы ядра</a><a href="#mods">Модули</a><a href="#fsm">Автомат</a><a href="#log">Состояние</a><a href="#eco">Экономность</a><a href="#box">Песочница</a><a href="#ports">Контракты</a><a href="#fail">Отказы</a><a href="#plan">План</a></nav></div></header>
+
+<section class="band soft" id="src"><div class="in"><h2>Статья: отдать модели решения и рычаги к ним</h2><div class="two"><div>
+<p>Авторы Freehand формулируют правило одной строкой: дать модели оболочку, собственную память и счётчик, остальное пусть решает сама. За хостом остаются права, песочница и бюджет.</p>
+<table><tr><th>Рычаг</th><th>В нашем ядре</th></tr>
+<tr><td>Оболочка</td><td>Один инструмент <code>bash(command, timeout_s?, label?)</code>. Метка даёт имя файлу вывода. Таймаут от 1 до 86 400 с выбирает модель, по умолчанию 120 с.</td></tr>
+<tr><td>Память</td><td><code>transcript.json</code> в родном формате API. Модель правит его из bash. Испорченная правка откатывается. Картинку модель смотрит, вставив её сюда же.</td></tr>
+<tr><td>Счётчик</td><td>Одна строка после хода: номер, контекст и окно, токены и цена за сессию, время. Только факты, без советов.</td></tr>
+<tr><td>Промпт</td><td>Около 200 слов: описывает среду, не предписывает порядок работы.</td></tr></table></div><div>
+<h3 style="margin-top:0">Что именно даёт экономию</h3><p>Цена задачи в Agents’ Last Exam, GPT-6-astra, из абляций статьи:</p>
+<div class="bar">Freehand, 67,5%<span><i class="me" style="width:46%"></i>$2,06</span></div><div class="bar">Без правки контекста, 67,7%<span><i style="width:54%"></i>$2,43</span></div><div class="bar">С промптом и инструментами Codex, 63,7%<span><i style="width:77%"></i>$3,44</span></div>
+<p>Основной выигрыш приносит отказ от лишних инструментов и предписаний. Вариант «без правки» вместо неё сжимал историю на 90% окна; точность не изменилась на двух тестах с одной моделью.</p>
+<p><b>Ограничение.</b> На младших моделях порядок обратный: родные обвязки выигрывают 5,1–6,7 п. п. на Terminal-Bench 4. Это ядро рассчитано на сильные модели.</p></div></div></div></section>
+
+<section class="band" id="bash"><div class="in"><h2>Решение: в ядре bash, IPython возможен как другой исполнитель</h2>
+<div class="scroll"><table><tr><th></th><th>Новый bash на вызов</th><th>Постоянный IPython</th></tr>
+<tr><td>Состояние</td><td>Только в файлах, переживает сбой</td><td>В памяти процесса, теряется при его гибели</td></tr>
+<tr><td>Зависимости</td><td>bash</td><td>Python, IPython, свой воркер и протокол</td></tr>
+<tr><td>Зависшая команда</td><td>Убить, потерь нет</td><td>Прервать, а если не вышло, убить вместе с переменными</td></tr>
+<tr><td>Подтверждение</td><td>Этот вариант измерен в статье</td><td>Отдельное исследование<sup>1</sup>, не для этой архитектуры</td></tr></table></div>
+<p style="margin-top:14px">Python доступен и из bash. Описание инструмента хранится в сессии, а не в адаптере, поэтому замена исполнителя не трогает ядро. Но готовой заменой прототип IPython пока не является: ему нужен свой запуск в песочнице и способ сообщать модели о потере переменных.</p>
+<p><sup>1</sup> arXiv 2607.10569, известно только по поисковой выдаче.</p></div></section>
+
+<section class="band soft" id="scope"><div class="in"><h2>В ядро попадает только то, без чего нельзя гарантировать надёжность</h2><div class="two"><div><h3>Крейт <code>core</code>, меняется крайне редко</h3><ul><li>Автомат хода и свёртка журнала в состояние</li><li>Записи журнала с номером версии</li><li>Правила правки и отката контекста</li><li>Счётчик и лимиты</li><li>Правило выгрузки: чистая функция рядом с автоматом</li><li>Контракты <code>Wire</code>, <code>Model</code>, <code>Executor</code> и события для интерфейса</li></ul></div><div><h3>Снаружи, меняется свободно</h3><ul><li>Форматы API и описания серверов</li><li>Подтверждение команд: обёртка вокруг <code>Executor</code>, отказ возвращается как <code>Denied</code></li><li>Выгрузка вывода, сводка, перемотка: ввод <code>Edit</code>, когда ядро простаивает</li><li>TUI и запуск без экрана</li><li>MCP и навыки: обычные программы и файлы</li></ul></div></div>
+<h3>Чем мы отличаемся от Freehand</h3><div class="scroll"><table><tr><th>Freehand</th><th>У нас</th><th>Зачем</th></tr>
+<tr><td>Песочницы нет</td><td>Включена, без неё агент не стартует</td><td>Работа на личном компьютере, а не в контейнере</td></tr>
+<tr><td>Фоновые процессы живут между вызовами</td><td>Заканчиваются вместе с вызовом</td><td>Никто не остаётся без присмотра. Сервер и тест к нему запускаются одной командой. Об этом сказано в описании инструмента, чтобы модель не рассчитывала на <code>nohup</code></td></tr>
+<tr><td>При переполнении сводка</td><td>Старые выводы заменяются ссылками на файлы</td><td>Ничего не теряется и не нужен ещё один запрос</td></tr>
+<tr><td>Два параметра у bash</td><td>Добавлен необязательный <code>label</code></td><td>Понятные имена файлов</td></tr></table></div></div></section>
+
+<section class="band" id="mods"><div class="in"><h2>Микроядро: пять крейтов, все смотрят на ядро</h2><p>Полные имена: <code>kalita-core</code>, <code>kalita-host</code>, <code>kalita-provider</code>, <code>kalita-tui</code> и бинарник <code>kalita</code>. Ниже они сокращены.</p>
+<figure><div class="scroll"><svg viewBox="0 0 1000 350" role="img" aria-label="Зависимости: kalita сверху, provider, host и tui посередине, core снизу">
+<rect class="b" x="20" y="22" width="956" height="60" rx="8"/><text class="t" x="38" y="58">kalita</text><text x="110" y="58">бинарник: читает конфиг, создаёт реализации и соединяет их; видит все крейты</text><rect class="b" x="20" y="130" width="300" height="88" rx="8"/><text class="t" x="36" y="158">provider</text><text x="36" y="181">форматы: Anthropic, Responses, Chat</text><text x="36" y="199">транспорт: HTTP, ключи, повторы</text><path class="a" d="M170 82V128"/><path class="a" d="M170 218V268"/><rect class="b" x="348" y="130" width="300" height="88" rx="8"/><text class="t" x="364" y="158">host</text><text x="364" y="181">цикл, журнал, запуск команд,</text><text x="364" y="199">песочница, выгрузка выводов</text><path class="a" d="M498 82V128"/><path class="a" d="M498 218V268"/><rect class="b" x="676" y="130" width="300" height="88" rx="8"/><text class="t" x="692" y="158">tui</text><text x="692" y="181">экран и ввод</text><text x="692" y="199"></text><path class="a" d="M826 82V128"/><path class="a" d="M826 218V268"/>
+<rect class="b" x="20" y="270" width="956" height="62" rx="8"/><text class="t" x="38" y="307">core</text><text x="110" y="307">автомат, записи журнала, контракты и события; ни от чего не зависит</text></svg></div>
+<figcaption>Стрелка означает «зависит от». <code>provider</code>, <code>host</code> и <code>tui</code> не видят друг друга, и за этим следит Cargo.</figcaption></figure>
+<div class="two" style="margin-top:24px"><div><h3 style="margin-top:0">Адаптер API</h3><p><b>Формат</b> собирает запрос и разбирает ответ. Это чистый код, он тестируется на записанных ответах. <b>Транспорт</b> один на всех и реализует контракт <code>Model</code>. Новый провайдер с известным форматом добавляется строками в личном конфиге:</p><pre>[endpoint.local]
+format   = "chat"      # anthropic | responses | chat
+base_url = "http://localhost:8000/v1"
+key_env  = "LOCAL_KEY"
+model    = "my-model"
+window   = 131072      # обязательно
+price    = { input = 1.0, cached = 0.1, cache_write = 1.25, output = 5.0 }
+cache_ttl_s = 300
+unload   = "on"        # off | count | on
+extra    = { reasoning_effort = "high" }</pre>
+<h3>Правка памяти на моделях Claude</h3><p>Opus 5.6, Sonnet 5.6 и Fable 5.2 подписывают рассуждения вместе со всем, что было до них. Если изменить историю, API вернёт ошибку 400. Поэтому после первой правки сессии адаптер просит API отбросить такие блоки: <code>prefix_mismatch_behavior: "drop_block"</code>. До правок настройка не нужна.</p><p>Цена: часть рассуждений теряется, кэш строится заново. Статья измеряла экономию на Opus 5.5 и об этой настройке не говорит, так что её нужно измерить у нас.</p>
+<h3>Сессия привязана к формату</h3><p>Смена модели внутри формата записывается в журнал. Переход на другой формат создаёт новую сессию со ссылкой на старую: контекст конвертируется, подписанные рассуждения теряются. Та же очистка помогает, если на новом компьютере другая учётная запись.</p></div><div><pre>/// One API family: Anthropic Messages, OpenAI Responses, Chat Completions.
+pub trait Format: Wire + Send + Sync {
+    fn user(&amp;self, text: &amp;str, images: &amp;[Vec&lt;u8&gt;]) -&gt; Json;
+    fn http(&amp;self, server: &amp;Endpoint, key: &amp;str, request: &amp;Request) -&gt; Http;
+    fn decoder(&amp;self) -&gt; Box&lt;dyn Decoder&gt;;
+    fn failure(&amp;self, status: u16, body: &amp;str) -&gt; Failure;
+    /// Removes what only the original account or server can read, such as signed reasoning.
+    fn portable(&amp;self, context: &amp;[Json]) -&gt; Vec&lt;Json&gt;;
+}
+
+pub struct Http { pub path: String, pub headers: Vec&lt;(String, String)&gt;, pub body: Json }
+
+/// Collects one streamed answer. `event` returns text to show right away.
+pub trait Decoder {
+    fn event(&amp;mut self, data: &amp;str) -&gt; Result&lt;Option&lt;String&gt;, Failure&gt;;
+    fn finish(self: Box&lt;Self&gt;) -&gt; Result&lt;Reply, Failure&gt;;
+}
+
+pub enum Failure { Retry { after_ms: Option&lt;u64&gt; }, Fault(Fault) }
+
+/// One server from the user&#x27;s own config. A new provider is a new value, not new code.
+pub struct Endpoint {
+    pub format: Arc&lt;dyn Format&gt;,
+    pub base_url: String,
+    pub model: String,
+    /// Name of the variable with the key; the key itself is never stored.
+    pub key_env: String,
+    pub window: u64,
+    /// Added to every request: effort, output limit, cache settings.
+    pub headers: Vec&lt;(String, String)&gt;,
+    pub extra: Json,
+    /// None: cost unknown, outputs are unloaded only on overflow.
+    pub price: Option&lt;Price&gt;,
+    /// How long the provider keeps its cache.
+    pub cache_ttl_s: u32,
+    pub unload: Unload,
+}
+
+/// Count: report what unloading would give, change nothing. The default where edits cost reasoning.
+pub enum Unload { Off, Count, On }</pre></div></div></div></section>
+
+<section class="band soft" id="fsm"><div class="in"><h2>Три устойчивых состояния, и всегда не больше одной операции</h2>
+<figure><div class="scroll"><svg viewBox="0 0 1000 300" role="img" aria-label="Автомат: Idle, Asking, Running и переходы">
+<rect class="b" x="30" y="110" width="170" height="80" rx="8"/><text class="t" x="50" y="145">Idle</text><text x="50" y="168">ждём человека</text>
+<rect class="b" x="410" y="110" width="180" height="80" rx="8"/><text class="t" x="430" y="145">Asking(ticket)</text><text x="430" y="168">ждём модель</text>
+<rect class="b" x="790" y="110" width="180" height="80" rx="8"/><text class="t" x="810" y="145">Running(ticket)</text><text x="810" y="168">ждём команду</text>
+<path class="a" d="M200 135H408"/><text x="225" y="126">сообщение человека</text><path class="a" d="M410 168H202"/><text x="225" y="188">ответ без вызовов, сбой,</text><text x="225" y="205">прерывание, бюджет</text>
+<path class="a" d="M590 135H788"/><text x="612" y="126">ответ с вызовами</text><path class="a" d="M790 168H592"/><text x="612" y="188">вызовы кончились</text>
+<path class="a" d="M930 110V60H840V108"/><text x="828" y="48">следующий вызов</text><path class="a" d="M540 110V60H450V108"/><text x="390" y="48">правку отвергли: откат, повтор</text>
+<path class="a" d="M880 190V265H115V192"/><text x="400" y="256">прерывание: дождаться конца, закрыть остальные вызовы</text></svg></div>
+<figcaption>Ответ с чужим номером операции отбрасывается, поэтому опоздавший результат не портит состояние. Вызовы одного ответа идут по очереди.</figcaption></figure>
+<h3>Инварианты</h3><ol><li>Состояние равно свёртке журнала. Один и тот же <code>apply</code> работает вживую и при восстановлении, а невозможную последовательность отвергает.</li><li>Действие начинается только после того, как запись о нём попала на диск.</li><li>У каждого вызова ровно один результат. Невыполненный получает <code>[not run]</code>.</li><li>Команда запускается не больше одного раза, в том числе после падения.</li><li>Текущий ход хранится отдельно, и правка модели его не заденет.</li><li>Сообщение человека не теряется. Написанное после Esc начинает новый ход, как только команда остановлена.</li><li>Лимиты ходов и цены считаются от последнего сообщения человека. Служебные сообщения их не сбрасывают, поэтому любой автоматический цикл конечен.</li><li>Обрыв ответа, отказ модели и переполнение не выдаются за успешное завершение.</li><li>Без правки каждый запрос начинается с предыдущего, байт в байт.</li></ol>
+<p>Проверено перебором: 5 000 случайных сессий с падениями, правками и устаревшими ответами. Качество тестов проверено отдельно: в ядро внесли 25 намеренных ошибок, тесты поймали каждую.</p></div></section>
+
+<section class="band" id="log"><div class="in"><h2>Всё состояние живёт в проекте и переезжает вместе с ним</h2><div class="two"><div>
+<pre>проект/.kalita/
+  .gitignore               по умолчанию: *
+  config.toml              имя сервера, лимиты
+  home/                    домашняя папка команд, кэши
+  sessions/
+    2026-12-24_login-fix/
+      journal.jsonl        история, видит только хост
+      work/                видна командам
+        transcript.json    память модели
+        out/               только чтение
+          0042_cargo-test.txt</pre>
+<h3>Журнал</h3><ul><li>Одна строка: одна пачка записей, сохраняется целиком или никак.</li><li>В строке номер и контрольная сумма, связанная с предыдущей строкой. Потерянная, повторённая или чужая строка обнаруживается.</li><li>После любой ошибки записи агент останавливается и открывает сессию заново с диска.</li><li>Сессию открывает только один процесс.</li><li>Правка хранит лишь изменённую часть контекста. Сравнение идёт по смыслу: если модель только переформатировала файл, это не правка, и кэш не страдает.</li><li>Рядом с родным JSON лежит обычный текст, поэтому TUI не зависит от формата API.</li></ul>
+<h3>Память модели</h3><p>Хост записывает <code>transcript.json</code> перед командой и читает после. Если файл удалён, стал ссылкой или в нём не JSON, правка не принимается, а модель узнаёт причину. При открытии сессии прав всегда журнал.</p>
+<h3>Новый компьютер</h3><table><tr><th>Переезжает</th><td>История, память модели, выводы, лимиты</td></tr><tr><th>Нет</th><td>Ключи и адреса серверов, запущенные процессы, зависимости</td></tr></table><p style="margin-top:10px">Незнакомую <code>.kalita/</code> агент открывает только после подтверждения: она могла прийти с чужим репозиторием. Если путь проекта изменился, модель узнает старый и новый.</p>
+<p>Папку <code>home/</code> при переносе можно удалить. Через git сессии по умолчанию не уходят: в журнале всё, что видела модель, включая случайные секреты.</p></div><div><pre>/// What the conversation is bound to. `system` and `tool` are stored as sent:
+/// providers may invalidate earlier reasoning when either of them changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Session {
+    pub version: u32,
+    pub format: String,
+    pub model: String,
+    pub root: String,
+    pub system: String,
+    pub tool: Json,
+    /// Session this one was converted from, if any.
+    pub parent: Option&lt;String&gt;,
+}
+
+/// The journal. State is a fold over these records and nothing else.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Record {
+    /// First record; repeated when the project moved or the model changed.
+    Open(Session),
+    User   { text: String, item: Json, human: bool, at: Millis },
+    Ask    { ticket: Ticket, meter: Option&lt;Json&gt; },
+    Reply(Reply),
+    /// Runs the first pending call. `out` is relative to the session folder.
+    Begin  { ticket: Ticket, out: String },
+    End    { status: RunStatus, item: Json },
+    /// Replaces the middle of the context: `head` first and `tail` last items stay.
+    Edit   { head: usize, tail: usize, items: Vec&lt;Json&gt; },
+    Revert { note: Json },
+    Cancel,
+    Stop   { why: Stop, detail: String },
+}</pre></div></div></div></section>
+
+<section class="band soft" id="eco"><div class="in"><h2>Экономность: не ломать начало контекста и чистить, когда это окупилось</h2><div class="two"><div>
+<p>Каждый ход заново отправляет весь контекст. Чтение из кэша у Opus 5.5 в 25 раз дешевле записи, поэтому сначала бережём кэш, а потом уменьшаем контекст.</p>
+<h3>Где резать</h3><p>После правки провайдер записывает заново всё, что идёт за ней. Значит, выбрав место, выгодно убрать сразу все старые выводы после него. Остаётся выбрать место, и правило точно сравнивает все варианты за один проход.</p>
+<h3>Когда резать</h3><p>Сколько ходов осталось, неизвестно. Поэтому режем, когда уже заплаченное за хранение старых выводов превысило цену чистки: запись остатка заново плюс одно возможное повторное чтение. Порогов нет, только цены из конфига.</p>
+<p>После паузы дольше <code>cache_ttl_s</code> кэш пропал, запись всё равно неизбежна, и чистка почти всегда выгодна.</p>
+<h3>Чего правило не делает</h3><ul><li>Не судит о смысле: ненужное по сути убирает модель.</li><li>Не трогает три последних вывода и всё, что модель переписала.</li><li>Ничего не теряет: в контексте остаётся путь к файлу.</li><li>Не работает без известной цены. Тогда выгрузка бывает только при переполнении.</li><li>На Claude по умолчанию только считает (<code>count</code>): правка там стоит части рассуждений, влияние на качество нужно измерить.</li></ul></div><div>
+<h3 style="margin-top:0">Цена на придуманных сессиях</h3><p>За 100% взята одна чистка перед самым концом окна. Паузы на 3% ходов, цены Opus 5.5:</p>
+<div class="bar">Правило<span><i class="me" style="width:32%"></i>79%</span></div><div class="bar">Одна чистка в конце окна<span><i style="width:40%"></i>100%</span></div><div class="bar">Понемногу с начала, как было<span><i style="width:74%"></i>185%</span></div>
+<p>В восьми сочетаниях цен и пауз правило дало от 73% до 90%, прежний способ от 164% до 208%. Качество ответов и потеря рассуждений не моделировались.</p>
+<h3>Что ещё помогает</h3><ul><li>Промпт и описание инструмента не меняются всю сессию.</li><li>Счётчик показывает модели цену последнего запроса и долю кэша.</li><li>Правка применяется вместе с результатом команды или перед сообщением человека, лишнего запроса нет.</li></ul><pre>/// One context item. `link`: its size once unloaded; None if it must stay as it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece { pub tokens: u64, pub link: Option&lt;u64&gt;, /** Requests that already carried it. */ pub sent: u64 }
+
+/// Unload every piece with a link starting at `from`. Money in dollars.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plan { pub from: usize, pub freed: u64, pub paid: f64, pub price: f64 }
+
+pub fn plan(pieces: &amp;[Piece], price: &amp;Price, cold: bool)
+    -> Option&lt;Plan&gt;</pre></div></div></div></section>
+
+<section class="band" id="box"><div class="in"><h2>Песочница: закрыто всё, кроме перечисленного</h2><div class="two"><div><table>
+<tr><th>Можно менять</th><td>Проект, <code>work/</code>, <code>.kalita/home</code>, временная папка</td></tr><tr><th>Можно читать</th><td><code>/usr</code>, <code>/etc</code>, установленные инструменты, <code>work/out</code></td></tr><tr><th>Не видно</th><td>Настоящая домашняя папка, журнал, ключи, процессы хоста, его терминал</td></tr><tr><th>Только чтение в проекте</th><td><code>.git/hooks</code> и <code>.git/config</code> (если существуют; для git worktree защищается целевой каталог git): иначе команда подложит код, который потом запустите вы</td></tr></table>
+<h3>Что берётся только из личного конфига</h3><p>Адреса серверов, имена ключей, настройки песочницы. Проект может лишь выбрать сервер по имени и уменьшить лимиты. Иначе чужой <code>config.toml</code> отправил бы ваш ключ на свой адрес.</p></div><div><h3 style="margin-top:0">Честные ограничения</h3><ul><li>Сеть включена: прочитанное командой можно отправить наружу. Доступны и сервисы на <code>localhost</code>.</li><li>Код, написанный агентом, работает с вашими правами, когда вы сами его собираете или запускаете.</li><li>Подсказка из чужого файла может заставить модель вписать в свою память что угодно. Правки видны в TUI.</li><li><code>git push -u</code> и <code>git config</code> внутри не сработают.</li><li>Без песочницы команда может уйти из-под контроля через <code>setsid</code>. Об этом режиме TUI напоминает постоянно.</li></ul><p>При запуске агент проверяет песочницу пробной командой: журнал и дом не читаются, запись наружу не проходит. Не прошло: отказ от работы. <code>docker</code> в первую версию не входит: ему нужен отдельный исполнитель.</p></div></div></div></section>
+
+<section class="band soft" id="ports"><div class="in"><h2>Контракты</h2><div class="two"><div><h3>Вход и действия ядра</h3><pre>/// What the outside world tells the core.
+#[derive(Clone, Debug)]
+pub enum Input {
+    Open(Session),
+    /// `human: false` is the harness speaking; it does not renew the limits.
+    User { text: String, item: Json, human: bool },
+    Reply(Ticket, Reply),
+    Fault(Ticket, Fault),
+    /// `edit` is the content of transcript.json if the command changed it.
+    Ran { ticket: Ticket, status: RunStatus, text: String, edit: Option&lt;Vec&lt;Json&gt;&gt; },
+    /// Context replaced from outside: unloading, summary, rewind. Only when idle.
+    Edit(Vec&lt;Json&gt;),
+    Interrupt,
+}
+
+/// What the core asks for. The host acts only after the records are on disk.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect { Ask(Ticket), Run { ticket: Ticket, call: Call, out: String }, Cancel(Ticket) }
+
+/// Pure formatting of native messages; one implementation per API family.
+pub trait Wire {
+    fn result(&amp;self, call: &amp;Call, status: RunStatus, text: &amp;str) -&gt; Json;
+    /// A message from the harness, not from the person.
+    fn note(&amp;self, text: &amp;str) -&gt; Json;
+}
+
+/// Limits of one run: everything since the last human message.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits { pub turns: u32, pub cost: f64, pub window: u64 }</pre></div><div><h3>Исполнитель, модель, события</h3><pre>pub type Cancel = Arc&lt;AtomicBool&gt;;
+
+#[derive(Debug, PartialEq)]
+pub enum Exit { Code(i32), Signal(i32), Timeout, Cancelled, OutputLimit, Denied(String) }
+
+/// Blocking on purpose: the host gives every call its own thread.
+/// Contract: when it returns, for any reason, the command no longer runs.
+pub trait Executor: Send + Sync {
+    fn run(&amp;self, command: &amp;str, timeout: Duration, out: File, cancel: &amp;Cancel) -&gt; io::Result&lt;Exit&gt;;
+}
+
+/// Blocking; repeats temporary failures itself.
+/// Contract: returns within 200 ms after `cancel` is set.
+pub trait Model: Send + Sync {
+    fn ask(&amp;self, request: &amp;Request, cancel: &amp;Cancel, live: &amp;dyn Fn(Live)) -&gt; Result&lt;Reply, Fault&gt;;
+}
+
+pub struct Request&lt;&#x27;a&gt; {
+    pub session: &amp;&#x27;a Session,
+    pub context: &amp;&#x27;a [Json],
+    /// The history was edited: reasoning signed over the old text is no longer valid.
+    pub edited: bool,
+}
+
+/// Reset: a retry has begun, forget the text shown so far.
+pub enum Live { Text(String), Reset }
+
+/// What the interface receives. Everything it shows comes from here or from the journal.
+pub enum Event {
+    Saved(Vec&lt;Record&gt;),
+    Live(Ticket, Live),
+    Sandbox(bool),
+    /// `applied: false` in the &quot;only count&quot; mode.
+    Unload { plan: plan::Plan, applied: bool },
+    Problem(String),
+}</pre></div></div>
+<p>Вызовы блокирующие: хост даёт каждому поток, ответы приходят в один канал. Ядру не нужен tokio, адаптер может использовать его внутри. Команда пишет прямо в файл, который хост держит открытым, поэтому подмена имени ничего не даёт.</p></div></section>
+
+<section class="band" id="fail"><div class="in"><h2>Что происходит при отказах</h2><div class="scroll"><table><tr><th>Отказ</th><th>Поведение</th><th>Проверка</th></tr>
+<tr><td>Команда ждёт ввода или пароля</td><td>stdin закрыт, терминал недоступен, она сразу получает ошибку</td><td>тест, псевдотерминал</td></tr>
+<tr><td>Команда зависла</td><td>SIGTERM группе, через 0,5 с SIGKILL</td><td>тест</td></tr>
+<tr><td>Команда удалила или подменила файл вывода</td><td>Хост работает со своим открытым файлом, вывод и лимит не страдают</td><td>тест</td></tr>
+<tr><td>Команда длиннее 120 КБ</td><td>Не запускается, модель получает совет писать файл частями</td><td>тест</td></tr>
+<tr><td>Модель испортила контекст</td><td>Откат к принятой версии, результаты хода остаются. Второй отказ подряд останавливает ход</td><td>тест</td></tr>
+<tr><td>Правка раздула контекст</td><td>При переполнении откат к меньшей версии</td><td>тест</td></tr>
+<tr><td>Контекст переполнен</td><td>Все выводы, кроме трёх последних, заменяются ссылками, работа продолжается в пределах лимита. Заменять нечего: ждём человека</td><td>тест</td></tr>
+<tr><td>Кэш провайдера не сработал без причины</td><td>Ядро считает пропавшие токены, агент сообщает: возможна ошибка адаптера</td><td>тест на подсчёт</td></tr>
+<tr><td>Питание пропало при записи</td><td>Незаконченная строка отбрасывается, остальное цело</td><td>тест: обрыв на каждом байте</td></tr>
+<tr><td>Файл журнала повреждён</td><td>Отказ открыть с номером строки</td><td>тест: каждый байт</td></tr>
+<tr><td>Диск заполнен</td><td>Действие не начинается, агент останавливается</td><td>тест</td></tr>
+<tr><td>Агент упал во время команды</td><td>Команда не повторяется, модель получает «неизвестно» и путь к частичному выводу</td><td>перебор</td></tr>
+<tr><td>Сбой API посреди ответа</td><td>Транспорт повторяет, показанный текст сбрасывается</td><td>только контракт</td></tr>
+<tr><td>Сервер молча обрезает контекст</td><td>Транспорт сверяет размер с окном до запроса</td><td>не реализовано</td></tr>
+<tr><td>Песочница не запустилась</td><td>Агент не стартует</td><td>не реализовано</td></tr></table></div></div></section>
+
+<section class="band soft" id="plan"><div class="in"><h2>Порядок работ</h2><div class="two"><div><ol><li><b>Проверить <code>bwrap</code></b> на вашем компьютере с полным набором аргументов. От этого зависит вся модель безопасности.</li><li><code>kalita-core</code>: автомат, правило выгрузки, контракты и serde. <b>Готово.</b></li><li><code>host</code>: журнал, запуск, песочница и цикл с поддельной моделью. Тест: <code>kill -9</code> в случайный момент.</li><li><code>provider</code>: первый формат и запуск без экрана. Агент уже работает.</li><li>Второй и третий формат: проверка, что контракты выбраны верно.</li><li><code>tui</code>.</li><li>Измерить цену и качество на ваших задачах: правку памяти и выгрузку на Claude, сначала в режиме <code>count</code>.</li><li>Только теперь заморозить версию 1.</li></ol></div><div>
+<h3 style="margin-top:0">Состояние</h3><p><code>kalita-core</code> перенесён в настоящий проект. Остальное пока прототип. </p><p>Без учёта тестов: автомат 380 строк, правило выгрузки 48, контракты 46, исполнитель 75, журнал и память 99, выгрузка и песочница 73, форматы (только контракты) 47. Тестов 46.</p><p>Не проверено: настоящая песочница, настоящие API, цикл целиком.</p>
+<h3>Отложено</h3><ul><li>Субагенты: в песочнице у них нет ключей и журнала, нужен посредник в хосте с общим бюджетом.</li><li>Исполнители docker и IPython.</li></ul>
+<h3>Источники</h3><p><a href="https://arxiv.org/abs/2612.02442">Freehand, arXiv 2612.02442v2</a>, <a href="https://github.com/microsoft/FreeHand">код Freehand</a> (частично), <a href="https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks">Anthropic: проверка рассуждений</a>. Версия документа учитывает пять независимых ревью.</p></div></div></div></section>
+<script>{
+const S=[["ui a1 core","Человек пишет задачу.","Ядро получает ввод и решает, что делать. Само оно ничего не запускает.","User"],
+["core a5 jr","Сначала запись.","Сообщение и намерение спросить модель попадают в журнал. Только после этого хост действует.","Ask"],
+["core a6 tr a3 mo","Запрос к модели.","Контекст зеркалится в transcript.json и уходит в API. Элементы в родном формате, ядро их не разбирает.",""],
+["mo a4 core a5 jr","Ответ с вызовом bash.","Ответ записан. Перед запуском записывается и сама команда, чтобы после сбоя не выполнить её дважды.","Reply, Begin"],
+["core a8 sh fs","Команда работает.","Новый bash, вывод идёт в файл, таймаут выбрала модель.",""],
+["sh a10 tr","Модель чистит память.","Той же командой она может убрать из transcript.json устаревшие выводы. Текущего хода в файле нет, сломать его нельзя.",""],
+["sh a9 core a7 tr a5 jr","Результат и правка.","Ядро принимает результат и новую версию контекста, добавляет строку счётчика и снова спрашивает модель.","End, Edit, Ask"],
+["mo a4 core a2 ui a5 jr","Ответ без вызовов.","Это конец работы. Ядро возвращается в Idle и ждёт человека.","Reply, Stop"]];
+let n=0;const $=i=>document.getElementById(i);
+function show(){document.querySelectorAll('.on').forEach(e=>e.classList.remove('on'));const s=S[n];s[0].split(' ').forEach(i=>$(i).classList.add('on'));
+$('say').innerHTML='<b>'+s[1]+'</b> '+s[2]+(s[3]?' Записи журнала: <code>'+s[3]+'</code>.':'');$('num').textContent='Шаг '+(n+1)+' из '+S.length}
+$('next').onclick=()=>{n=(n+1)%S.length;show()};$('prev').onclick=()=>{n=(n+S.length-1)%S.length;show()};show()}</script></body></html>

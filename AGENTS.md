@@ -1,0 +1,11 @@
+# Kalita
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md). Architecture: [docs/architecture.html](docs/architecture.html).
+Run `just check` before finishing.
+
+- [`kalita-core`](crates/kalita-core) has no I/O, clock or async and depends on no other Kalita crate.
+- Other crates depend on `kalita-core`, never on each other. Only the `kalita` binary sees them all.
+- Changing the journal format requires a new [`VERSION`](crates/kalita-core/src/record.rs).
+- Start every Rust file with a brief C-style header doc (`/*! ... */`) and keep every source file at most 500 lines.
+- Follow the commit message format in [CONTRIBUTING.md](CONTRIBUTING.md) (`<type>(<scope>): <summary>`, optional body
+  and issue footer, max 10 lines).

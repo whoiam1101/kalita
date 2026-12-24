@@ -1,0 +1,7 @@
+[global]
+exclude = ["target"]
+
+[MD013]
+line-length = 120
+tables = false
+code-blocks = false
