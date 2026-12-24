@@ -106,7 +106,7 @@ pub enum Record {
         meter: Option<Json>,
     },
     Reply(Reply),
-    /// Runs the first pending call. `out` is relative to the session folder.
+    /// Runs the first pending call. `out` is relative to `work/`.
     Begin {
         ticket: Ticket,
         out: String,

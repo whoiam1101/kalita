@@ -16,6 +16,160 @@ impl Rng {
     }
 }
 
+fn next_edit(g: &mut Rng, x: &State, nu: &mut u64) -> Vec<Json> {
+    *nu += 1;
+    let mut v = x.context.clone();
+    v.insert(
+        g.n(v.len() as u64 + 1) as usize,
+        format!("model:{nu}").into(),
+    );
+    v.retain(|i| !i.t().starts_with("note:"));
+    v
+}
+
+fn next_input(
+    g: &mut Rng,
+    state: &State,
+    t: Ticket,
+    ids: &mut u64,
+    nu: &mut u64,
+) -> (Input, Option<Json>) {
+    match g.n(14) {
+        0 | 1 => {
+            *ids += 1;
+            let u = ids.to_string();
+            (user(&u), Some(format!("user:{u}").into()))
+        }
+        2 => (host("h"), None),
+        3 => (Input::Interrupt, None),
+        4 => (Input::Edit(next_edit(g, state, nu)), None),
+        5 => (
+            Input::Fault(
+                t,
+                match g.n(3) {
+                    0 => Fault::Overflow,
+                    1 => Fault::Fatal("x".into()),
+                    _ => Fault::Rejected("r".into()),
+                },
+            ),
+            None,
+        ),
+        6..=9 => {
+            let names: Vec<String> = (0..g.n(4))
+                .map(|_| {
+                    *ids += 1;
+                    ids.to_string()
+                })
+                .collect();
+            let mut r = reply(
+                &names
+                    .iter()
+                    .map(std::string::String::as_str)
+                    .collect::<Vec<_>>(),
+            );
+            for k in &mut r.calls {
+                if g.n(6) == 0 {
+                    k.command = Err("bad".into());
+                }
+            }
+            if g.n(6) == 0 {
+                r.finish = Finish::Truncated;
+            }
+            (Input::Reply(t, r), None)
+        }
+        _ => {
+            let e = (g.n(3) == 0).then(|| next_edit(g, state, nu));
+            (ran(t, e), None)
+        }
+    }
+}
+
+fn check_invariants(j: &[Record], state: &State, users: &[Json], truth: &HashMap<String, &str>) {
+    assert_eq!(fold(j).as_ref(), Ok(state));
+    assert_ne!(state.phase, Phase::Ready);
+    let all: Vec<&Json> = state
+        .context
+        .iter()
+        .chain(&state.tail)
+        .chain(&state.inbox)
+        .collect();
+    for u in users {
+        assert_eq!(all.iter().filter(|i| **i == u).count(), 1, "lost {u}");
+    }
+    for i in all.iter().filter_map(|i| i.t().strip_prefix("call:")) {
+        let res: Vec<_> = all
+            .iter()
+            .filter(|r| r.t().starts_with(&format!("result:{i}:")))
+            .collect();
+        let open = state.calls.iter().any(|k| k.id == i);
+        assert_eq!(res.len() + usize::from(open), 1, "call {i}");
+        if let (Some(r), Some(want)) = (res.first(), truth.get(i)) {
+            assert!(r.t().contains(&format!(":{want}:")), "{r}: must be {want}");
+        }
+    }
+}
+
+#[derive(Default)]
+struct Oracle {
+    users: Vec<Json>,
+    started: HashSet<String>,
+    truth: HashMap<String, &'static str>,
+    asks: u32,
+    asked: Option<Vec<Json>>,
+}
+
+impl Oracle {
+    fn check_step(
+        &mut self,
+        s: &Step,
+        before: &State,
+        after: &State,
+        esc: bool,
+        is_ran: bool,
+        turns_limit: u32,
+    ) {
+        for e in &s.effects {
+            match e {
+                Effect::Run { call, .. } => assert!(
+                    self.started.insert(call.id.clone()),
+                    "call {} started twice",
+                    call.id
+                ),
+                Effect::Ask(_) => {
+                    self.asks += 1;
+                    assert!(self.asks <= turns_limit, "limit exceeded");
+                }
+                Effect::Cancel(_) => {}
+            }
+        }
+        if esc && matches!(before.phase, Phase::Running(..)) {
+            assert!(after.cancelled);
+        }
+        if before.cancelled && is_ran && !s.ignored {
+            assert!(
+                !s.effects.iter().any(|e| matches!(e, Effect::Run { .. })),
+                "went on after cancel"
+            );
+        }
+        // Economy: without an edit every request begins with the previous one, byte for byte.
+        if s.records
+            .iter()
+            .any(|r| matches!(r, Record::Edit { .. } | Record::Revert { .. }))
+        {
+            self.asked = None;
+        }
+        if s.effects.iter().any(|e| matches!(e, Effect::Ask(_))) {
+            if let Some(old) = self.asked.as_deref() {
+                assert!(
+                    after.context.starts_with(old),
+                    "the start of the request changed"
+                );
+            }
+            self.asked = Some(after.context.clone());
+        }
+    }
+}
+
 /// Random sessions. The oracle tracks facts on its own, by call id and message id.
 fn random(seed: u64, steps: usize) -> (usize, usize) {
     let mut g = Rng(seed * 2 + 1);
@@ -26,10 +180,8 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
     };
     let mut c = Core::new(T, l);
     let mut j = c.handle(0, Input::Open(session("a"))).records;
-    let (mut ids, mut nu, mut crashes, mut asks) = (0u64, 0u64, 0, 0);
-    let mut asked: Option<Vec<Json>> = None;
-    let (mut users, mut started, mut truth): (Vec<Json>, HashSet<String>, HashMap<String, &str>) =
-        Default::default();
+    let (mut ids, mut nu, mut crashes) = (0u64, 0u64, 0);
+    let mut oracle = Oracle::default();
     for _ in 0..steps {
         let (live, before) = (
             match c.state().phase {
@@ -41,63 +193,7 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
         let stale = g.n(8) == 0;
         let t = if stale { live.wrapping_sub(1) } else { live };
         let id = c.state().calls.front().map(|k| k.id.clone());
-        let mut edit = |g: &mut Rng, x: &State| {
-            nu += 1;
-            let mut v = x.context.clone();
-            v.insert(
-                g.n(v.len() as u64 + 1) as usize,
-                format!("model:{nu}").into(),
-            );
-            v.retain(|i| !i.t().starts_with("note:"));
-            v
-        };
-        let mut fresh = None;
-        let input = match g.n(14) {
-            0 | 1 => {
-                ids += 1;
-                let u = format!("{ids}");
-                fresh = Some(format!("user:{u}").into());
-                user(&u)
-            }
-            2 => host("h"),
-            3 => Input::Interrupt,
-            4 => Input::Edit(edit(&mut g, c.state())),
-            5 => Input::Fault(
-                t,
-                match g.n(3) {
-                    0 => Fault::Overflow,
-                    1 => Fault::Fatal("x".into()),
-                    _ => Fault::Rejected("r".into()),
-                },
-            ),
-            6..=9 => {
-                let names: Vec<String> = (0..g.n(4))
-                    .map(|_| {
-                        ids += 1;
-                        ids.to_string()
-                    })
-                    .collect();
-                let mut r = reply(
-                    &names
-                        .iter()
-                        .map(std::string::String::as_str)
-                        .collect::<Vec<_>>(),
-                );
-                for k in &mut r.calls {
-                    if g.n(6) == 0 {
-                        k.command = Err("bad".into());
-                    }
-                }
-                if g.n(6) == 0 {
-                    r.finish = Finish::Truncated;
-                }
-                Input::Reply(t, r)
-            }
-            _ => {
-                let e = (g.n(3) == 0).then(|| edit(&mut g, c.state()));
-                ran(t, e)
-            }
-        };
+        let (input, fresh) = next_input(&mut g, c.state(), t, &mut ids, &mut nu);
         let (is_ran, is_reply, human, esc) = (
             matches!(input, Input::Ran { .. }),
             matches!(input, Input::Reply(..)),
@@ -109,7 +205,7 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
             assert!(s.ignored && s.records.is_empty(), "stale answer accepted");
         }
         if human {
-            asks = 0;
+            oracle.asks = 0;
         }
         if g.n(9) == 0 && g.n(2) == 0 {
             crashes += 1; // the whole batch is lost: the journal writes it atomically
@@ -119,56 +215,20 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
                 limits: l,
             };
         } else {
-            users.extend(fresh);
+            oracle.users.extend(fresh);
             if is_ran && !s.ignored {
-                truth.insert(id.unwrap(), "Ok");
+                oracle.truth.insert(id.unwrap(), "Ok");
             }
-            for e in &s.effects {
-                match e {
-                    Effect::Run { call, .. } => assert!(
-                        started.insert(call.id.clone()),
-                        "call {} started twice",
-                        call.id
-                    ),
-                    Effect::Ask(_) => {
-                        asks += 1;
-                        assert!(asks <= l.turns, "limit exceeded");
-                    }
-                    Effect::Cancel(_) => {}
-                }
-            }
-            if esc && matches!(before.phase, Phase::Running(..)) {
-                assert!(c.state().cancelled);
-            }
-            if before.cancelled && is_ran && !s.ignored {
-                assert!(
-                    !s.effects.iter().any(|e| matches!(e, Effect::Run { .. })),
-                    "went on after cancel"
-                );
-            }
-            // Economy: without an edit every request begins with the previous one, byte for byte.
-            if s.records
-                .iter()
-                .any(|r| matches!(r, Record::Edit { .. } | Record::Revert { .. }))
-            {
-                asked = None;
-            }
-            if s.effects.iter().any(|e| matches!(e, Effect::Ask(_))) {
-                if let Some(old) = &asked {
-                    assert!(
-                        c.state().context.starts_with(old),
-                        "the start of the request changed"
-                    );
-                }
-                asked = Some(c.state().context.clone());
-            }
+            oracle.check_step(&s, &before, c.state(), esc, is_ran, l.turns);
             j.extend(s.records);
         }
         if g.n(12) == 0 {
             // The process dies here.
             crashes += 1;
             if let Phase::Running(..) = c.state().phase {
-                truth.insert(c.state().calls[0].id.clone(), "Unknown");
+                oracle
+                    .truth
+                    .insert(c.state().calls[0].id.clone(), "Unknown");
             }
             let (n, r) = Core::recover(&reread(&j), T, l).unwrap();
             assert_eq!(r.effects, [] as [Effect; 0]);
@@ -179,29 +239,7 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
             j.extend(r.records);
             c = n;
         }
-        assert_eq!(fold(&j).as_ref(), Ok(c.state()));
-        assert_ne!(c.state().phase, Phase::Ready);
-        let all: Vec<&Json> = c
-            .state()
-            .context
-            .iter()
-            .chain(&c.state().tail)
-            .chain(&c.state().inbox)
-            .collect();
-        for u in &users {
-            assert_eq!(all.iter().filter(|i| **i == u).count(), 1, "lost {u}");
-        }
-        for i in all.iter().filter_map(|i| i.t().strip_prefix("call:")) {
-            let res: Vec<_> = all
-                .iter()
-                .filter(|r| r.t().starts_with(&format!("result:{i}:")))
-                .collect();
-            let open = c.state().calls.iter().any(|k| k.id == i);
-            assert_eq!(res.len() + usize::from(open), 1, "call {i}");
-            if let (Some(r), Some(want)) = (res.first(), truth.get(i)) {
-                assert!(r.t().contains(&format!(":{want}:")), "{r}: must be {want}");
-            }
-        }
+        check_invariants(&j, c.state(), &oracle.users, &oracle.truth);
     }
     (j.len(), crashes)
 }

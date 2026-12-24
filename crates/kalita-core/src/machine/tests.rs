@@ -431,3 +431,21 @@ fn journal_text_is_stable() {
         )
     );
 }
+#[test]
+fn harness_first_message_sets_started_without_resetting_limits() {
+    let mut h = H::new(L);
+    h.go(host("spawn"));
+    assert_eq!(h.c.state().started, 60_000);
+    h.go(Input::Reply(0, reply(&["1"])));
+    h.go(ran(1, None));
+    let s = h.c.handle(240_000, host("follow-up"));
+    h.j.extend(s.records);
+    assert_eq!(fold(&h.j).as_ref(), Ok(h.c.state()));
+    assert_eq!(h.c.state().started, 60_000);
+    assert!(
+        h.c.state()
+            .context
+            .iter()
+            .any(|i| i.t().contains("0 min elapsed"))
+    );
+}

@@ -73,10 +73,8 @@ impl State {
         self.context.append(&mut new);
     }
 
-    /// The only place where state changes; the same code runs live and on recovery.
-    /// An impossible sequence is an error: the journal is damaged or has two writers.
-    pub fn apply(&mut self, r: &Record) -> Result<(), Illegal> {
-        let legal = match (r, &self.phase) {
+    fn is_legal(&self, r: &Record) -> bool {
+        match (r, &self.phase) {
             (Record::Open(s), Phase::Idle) => self.can_open(s),
             _ if self.session.is_none() => false,
             (Record::User { .. }, _)
@@ -97,8 +95,46 @@ impl State {
             (Record::Revert { .. }, Phase::Asking(_)) => self.last_good.is_some(),
             (Record::Stop { .. }, Phase::Asking(_) | Phase::Ready) => self.calls.is_empty(),
             _ => false,
+        }
+    }
+
+    fn apply_reply(&mut self, reply: &Reply) {
+        // The provider accepted this context.
+        if self.last_good.take().is_some() {
+            self.accepted_edit = true;
+        }
+        self.tail.clone_from(&reply.items);
+        self.calls = reply.calls.iter().cloned().collect();
+        self.finish = Some(reply.finish.clone());
+        self.acted = !reply.calls.is_empty();
+        let (t, u) = (&mut self.total, &reply.usage);
+        let cost = u.cost.filter(|c| c.is_finite() && *c >= 0.0);
+        t.cost = if self.replies == 0 {
+            cost
+        } else {
+            t.cost.zip(cost).map(|(a, b)| a + b)
         };
-        if !legal {
+        self.replies = self.replies.saturating_add(1);
+        t.context = u.context;
+        t.input = t.input.saturating_add(u.input);
+        t.cached = t.cached.saturating_add(u.cached);
+        t.cache_write = t.cache_write.saturating_add(u.cache_write);
+        t.output = t.output.saturating_add(u.output);
+        self.run_cost += cost.unwrap_or(0.0);
+        self.missed = if self.same_start {
+            self.last.input.saturating_sub(u.cached)
+        } else {
+            0
+        };
+        self.last = Usage { cost, ..u.clone() };
+        self.same_start = true;
+        self.phase = Phase::Ready;
+    }
+
+    /// The only place where state changes; the same code runs live and on recovery.
+    /// An impossible sequence is an error: the journal is damaged or has two writers.
+    pub fn apply(&mut self, r: &Record) -> Result<(), Illegal> {
+        if !self.is_legal(r) {
             return Err(Illegal(format!("{r:?} in {:?}", self.phase)));
         }
         match r {
@@ -114,6 +150,8 @@ impl State {
                     self.turns = 0;
                     self.run_cost = 0.0;
                     self.started = *at;
+                } else if self.started == 0 {
+                    self.started = *at;
                 }
                 if self.phase == Phase::Idle {
                     self.phase = Phase::Ready;
@@ -122,45 +160,14 @@ impl State {
             Record::Ask { ticket, meter } => {
                 self.settle(meter.as_ref());
                 self.phase = Phase::Asking(*ticket);
-                self.next = ticket + 1;
-                self.turns += 1;
+                self.next = ticket.saturating_add(1);
+                self.turns = self.turns.saturating_add(1);
                 self.finish = None;
             }
-            Record::Reply(reply) => {
-                // The provider accepted this context.
-                if self.last_good.take().is_some() {
-                    self.accepted_edit = true;
-                }
-                self.tail.clone_from(&reply.items);
-                self.calls = reply.calls.iter().cloned().collect();
-                self.finish = Some(reply.finish.clone());
-                self.acted = !reply.calls.is_empty();
-                let (t, u) = (&mut self.total, &reply.usage);
-                let cost = u.cost.filter(|c| c.is_finite() && *c >= 0.0);
-                t.cost = if self.replies == 0 {
-                    cost
-                } else {
-                    t.cost.zip(cost).map(|(a, b)| a + b)
-                };
-                self.replies += 1;
-                t.context = u.context;
-                t.input += u.input;
-                t.cached += u.cached;
-                t.cache_write += u.cache_write;
-                t.output += u.output;
-                self.run_cost += cost.unwrap_or(0.0);
-                self.missed = if self.same_start {
-                    self.last.input.saturating_sub(u.cached)
-                } else {
-                    0
-                };
-                self.last = Usage { cost, ..u.clone() };
-                self.same_start = true;
-                self.phase = Phase::Ready;
-            }
+            Record::Reply(reply) => self.apply_reply(reply),
             Record::Begin { ticket, out } => {
                 self.phase = Phase::Running(*ticket, out.clone());
-                self.next = ticket + 1;
+                self.next = ticket.saturating_add(1);
             }
             Record::End { item, .. } => {
                 self.calls.pop_front();
