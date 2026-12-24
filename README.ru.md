@@ -30,7 +30,7 @@
 
 ## Разработка
 
-Нужны Linux (для песочницы `bwrap` и `just docs`), Rust, [just](https://just.systems) и
+Нужны Linux (для песочницы `bwrap` и `just docs`), Rust, Python 3.11+, [just](https://just.systems) и
 [pre-commit](https://pre-commit.com).
 
 ```sh
@@ -43,6 +43,8 @@ just check
 ## Документы
 
 - [Архитектура](docs/architecture.html) (чтобы посмотреть, скачайте репозиторий и выполните `just docs`)
+- [План развития](ROADMAP.ru.md)
+- [Журнал изменений](changelog/README.md) (на английском)
 - [Правила для кода](CONTRIBUTING.md) (на английском)
 - [Правила для агентов](AGENTS.md) (на английском)
 

@@ -25,8 +25,8 @@ Install [just](https://just.systems) and [pre-commit](https://pre-commit.com), t
 just setup
 ```
 
-The [hooks](.pre-commit-config.yaml) check formatting, lints, file size, secrets, Markdown, spelling and workflows on
-commit, and run the tests on push.
+The [hooks](.pre-commit-config.yaml) check formatting, lints, file size, Rust headers, crate boundaries, core purity,
+secrets, Markdown, spelling, changelog schema, commit messages, and workflows on commit, and run the tests on push.
 
 ## Before a pull request
 
@@ -50,10 +50,30 @@ One commit, one change. Keep every commit message readable and **at most 10 line
 Refs #<issue>
 ```
 
-- **Type**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `ci`, `chore`.
-- **Scope**: crate or area (`core`, `host`, `provider`, `tui`, `docs`, `ci`, `repo`).
+- **Type**: `feat`, `fix`, `security`, `refactor`, `perf`, `test`, `docs`, `ci`, `chore`.
+- **Scope**: crate or area (`core`, `host`, `provider`, `tui`, `cli`, `docs`, `ci`, `repo`).
 - **Subject**: lowercase, imperative mood, no trailing period, max 72 characters.
 - **Body**: separated by one blank line; 1–5 short lines or bullets explaining *why* (not a list of edited files).
   May be omitted only for trivial one-line fixes.
 - **Issue**: optional footer separated by a blank line (`Refs #123`, `Fixes #123`, or `Closes #123`).
 - **Total**: at most 10 lines including blank lines and footer.
+
+## Changelog
+
+Record notable changes in [`changelog/`](changelog/README.md) as dated TOML files (`YYYY-MM-DD.toml`). The
+`changelog-schema` hook validates the schema on commit and in CI.
+
+## Versioning
+
+Kalita uses Semantic Versioning (`vX.Y.Z`, matching `workspace.package.version` in [`Cargo.toml`](Cargo.toml) without
+the `v` prefix). Bump `Cargo.toml` on release tags rather than per commit:
+
+- **`X` (MAJOR)**: architecture generation or incompatible change to `journal.jsonl` (`VERSION`), `kalita-core` ports,
+  config schema, or CLI behavior. `0` marks pre-release development before freezing `v1.0.0`.
+- **`Y` (MINOR)**: new [roadmap](ROADMAP.md) milestone while `X = 0` (such as `v0.1.0` core, `v0.2.0` sandbox), or a
+  backward-compatible feature when `X >= 1`. Resets `Z` to `0`.
+- **`Z` (PATCH)**: bug fixes, security patches, internal refactors, or docs changes with no new features and no
+  breaking changes.
+
+Before `v1.0.0`, incompatible changes bump `Y` (and `VERSION` when the journal format changes) and set `breaking = true`
+in `changelog/`. Starting at `v1.0.0`, incompatible changes bump `X`.

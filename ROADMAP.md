@@ -1,0 +1,163 @@
+# Roadmap
+
+English | [Русский](ROADMAP.ru.md)
+
+We number releases using the `vX.Y.Z` rules in [CONTRIBUTING.md](CONTRIBUTING.md#versioning).
+
+## Principles
+
+- **No fixed workflows**: keep the system prompt short, describing the environment and tool usage rather than a work
+  process.
+- **Project-scoped state**: store sessions, caches, and agent metadata inside `project/.kalita/`, with `kalita clean`
+  for cleanup. Keep endpoints, `key_env` names, repo trust decisions, and base security policy in user config outside
+  the repository.
+- **Safe defaults**: run in `auto` mode inside a verified offline-by-default sandbox, support `manual` mode via config
+  or CLI, and force `manual` mode under `--no-sandbox`.
+- **Pure core**: keep [`kalita-core`](crates/kalita-core) free of I/O, clocks, async, and network code across all
+  versions.
+
+## v0.1.0: Core (done)
+
+Pure state machine and contracts in [`kalita-core`](crates/kalita-core).
+
+- [x] Three stable states (`Idle`, `Asking`, `Running`) with ticket validation and crash recovery.
+- [x] Versioned `journal.jsonl` schema (`VERSION = 1`) and semantic JSON context diffing.
+- [x] Rent-or-buy context unloading planner (`plan`).
+- [x] Port traits (`Wire`, `Model`, `Executor`) and `Event` stream at 100% line coverage.
+
+## v0.2.0: Sandbox and command runner (next)
+
+Build the fail-closed Linux sandbox and `bash` runner in `kalita-host`.
+
+- [ ] Enforce a full Linux `bwrap` profile: `--clearenv` with an env allowlist, `--unshare-pid --proc /proc`,
+  `--unshare-ipc --unshare-uts --unshare-cgroup --unshare-net`, `--new-session --die-with-parent --cap-drop ALL`,
+  private `--tmpfs /tmp`, and a minimal `/etc` allowlist.
+- [ ] Overmount `project/.kalita/` with a read-only stub and bind `.kalita/home` (RW), current `work/` (RW), and
+  `work/out` (RO). Mount `.git` (including worktree `.git` files and submodules) read-only, and support `--ro-bind`
+  project read-only mode at the sandbox layer.
+- [ ] Fail startup if a probe command reads the real `$HOME` path or `/proc/<host-pid>/environ`, accesses `/dev/tty`,
+  or writes outside the workspace.
+- [ ] Implement the `bash` runner: fresh shell per call, closed stdin, no TTY, host pipe into `out: File` with exact
+  `OutputLimit` byte counting, 120 KB command limit, default timeout cap, and process-group kill (SIGTERM, then
+  SIGKILL after 500 ms).
+
+## v0.3.0: Journal, memory mirror, and host loop
+
+Finish durable storage and execution orchestration in `kalita-host`.
+
+- [ ] Implement append-only `journal.jsonl` with atomic batch writes, chained checksums, single-process lock,
+  torn-line truncation, and corruption errors reporting the failing line number.
+- [ ] Open `transcript.json` with `openat` + `O_NOFOLLOW` on read and write, enforce size and depth caps, return
+  rejection reasons when deleted or invalid, and block or flag forged `user`-role edits in `auto` mode.
+- [ ] Drive the host loop: handle `Stop::Overflow` fallback unloading, apply `plan` unloading while idle, report
+  moved project roots via `Record::Open`, and emit `Event::Problem` on unexpected cache misses (`State.missed`).
+- [ ] Stress-test the host loop with a fake model under random `kill -9`.
+
+## v0.4.0: Config trust and API transport
+
+Establish config trust boundaries in `kalita-host` and build the shared HTTP/SSE transport in `kalita-provider`.
+
+- [ ] Split user config (`~/.config/kalita/`: endpoints, `key_env`, sandbox and network policy, default
+  `auto`/`manual` mode) from project `.kalita/config.toml` (endpoint name, lower limits, `auto` to `manual`; block
+  key redirection, silent local-to-remote endpoint switches, sandbox relaxation, and enabling `auto`).
+- [ ] Store repo trust outside the repository (`$XDG_STATE_HOME/kalita/`), confirm unfamiliar `.kalita/` directories
+  without auto-resuming foreign sessions or dotfiles, and create `.kalita/.gitignore` (`*`).
+- [ ] Define `Format`, `Decoder`, `Endpoint`, and `Failure` traits in `kalita-provider` and build the shared HTTP/SSE
+  `Model` transport with streaming, retries (`Live::Reset`), 200 ms cancellation, and pre-flight context window checks.
+
+## v0.5.0: API formats, manual gate, and headless CLI
+
+Connect all three API families, add base `manual` enforcement, and ship the `kalita` CLI without TUI.
+
+- [ ] Implement `Format` and `Wire` for Anthropic Messages, OpenAI Responses, and Chat Completions, including Claude
+  `prefix_mismatch_behavior: "drop_block"` after edits and `portable()` cross-format conversion.
+- [ ] Author the ~200-word system prompt and canonical `bash(command, timeout_s?, label?)` tool schema.
+- [ ] Wrap `Executor` with the base `manual` approval gate (`Exit::Denied` on refusal); fail closed in non-interactive
+  headless runs under `--no-sandbox`.
+- [ ] Ship the headless `kalita` CLI and `kalita clean` (`--cache`, `--sessions`, `--all`) with symlink-safe deletion
+  and active-session lock checks.
+
+## v0.6.0: Minimal TUI foundation
+
+Build `kalita-tui` around one borderless stream in Alternate Screen.
+
+- [ ] Use Alternate Screen with a borderless primary stream, DEC 2026 synchronized output, keyboard scroll, and
+  `OSC 52` copy.
+- [ ] Reflow layout on `SIGWINCH` across narrow and wide panes with accurate Unicode width, avoiding broken frames or
+  manual `Ctrl+L` redraws. Restore terminal state before exit or panic output.
+- [ ] Stream model replies and host-tailed command output through an ANSI/OSC sanitizer (stripping cursor moves,
+  OSC 52, and C0 controls) with bounded preview buffers, 30-60 FPS render coalescing, collapsible command blocks, and
+  lightweight markdown/diff styling.
+- [ ] Add multiline input with Bracketed Paste (`CSI ? 2004 h`), grapheme-cluster editing, portable newlines
+  (`Shift+Enter` plus `Alt+Enter`/`Ctrl+J`), history, double-`Ctrl+C`, `Ctrl+Z` suspend/resume, `Esc` interrupt, and
+  message queueing.
+- [ ] Show a priority-truncated status bar (keeping `--no-sandbox` and `auto`/`manual` on narrow panes), use the
+  terminal ANSI-16 semantic palette for light and dark themes, and support Cyrillic keyboard layouts for shortcuts.
+
+## v0.7.0: Operator control and TUI inspection
+
+Give operators direct control over commands, memory, and budgets without adding dashboard panels.
+
+- [ ] Extend the `Executor` approval gate with allow/ask/deny rules and sandbox-backed `--ro-bind` read-only mode.
+- [ ] Prevent `manual` prompts from stealing typing focus when the input box has text, displaying the full
+  ANSI-sanitized command before confirmation.
+- [ ] Render bounded, readable `transcript.json` item diffs in the UI to catch prompt injection in model memory.
+- [ ] View saved `work/out/` files and switch or resume sessions through a compact palette.
+- [ ] Trigger structured `Input::Edit` actions (turn rewind, output unload, or `$EDITOR` handoff) and adjust turn
+  caps, dollar limits, and timeouts from UI and CLI.
+
+## v0.8.0: Network proxy, kernel hardening, and benchmarks
+
+Extend isolation beyond `bwrap` basics and measure token economics on actual workloads.
+
+- [ ] Add an optional host HTTP/HTTPS allowlist proxy (extending `v0.2.0` `--unshare-net`) that blocks loopback,
+  RFC1918, link-local, IMDS, and DNS-rebinding targets.
+- [ ] Layer `seccomp` and Landlock restrictions on Linux kernels that support them.
+- [ ] Redact known secrets in tool output and `transcript.json` diffs before provider submission, and enforce
+  `0700`/`0600` permissions on `.kalita/` and `journal.jsonl`.
+- [ ] Benchmark cost and solve rate for context edits and `plan` unloading on Claude (`count` mode first) and other
+  models to pick default `unload` settings and decide whether mid-run unloading is needed before `v1.0.0`.
+
+## v1.0.0: Single-agent release
+
+Freeze contracts for the single-agent release.
+
+- [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION = 1`, and `kalita-core` port
+  traits.
+- [ ] Lock personal/project config schema and CLI flags.
+- [ ] Verify crash recovery, sandbox invariants, and automated PTY/`vt100` TUI stability (resize storms, output
+  floods, paste, panic restore) across end-to-end checks.
+
+## v2.0.0: Project-scoped multi-agent swarm
+
+Scale to project-scoped multi-agent coordination while preserving v1 single-agent journal and CLI compatibility.
+
+- [ ] Run a host broker with authenticated Unix-socket mailboxes (never exposing raw mailbox files to sandboxes) so
+  agents wake on incoming messages with brief `Idle` coalescing rather than polling for tokens.
+- [ ] Expose sandbox CLI helpers so operators and active agents can spawn subagents and message peers in the same
+  project, explained in a few prompt lines with no fixed roles or workflows.
+- [ ] Isolate per-agent `.kalita/home`, tag peer messages as untrusted (`human: false`), enforce shared budget
+  reservations and spawn-depth caps, and stop child agents from gaining rights the parent lacks.
+- [ ] Default concurrent writers to isolated `git worktree` checkouts, with shared-tree and `read-only` options.
+- [ ] Extend `kalita-tui` with a compact agent switcher preserving per-agent draft and scroll state, background render
+  throttling, a shared message view, and a non-intrusive `manual` approval queue.
+
+## v2.1.0: Alternative executors
+
+Support execution backends beyond local `bash` over the same `Executor` contract.
+
+- [ ] Implement a `docker`/OCI `Executor` backend for container isolation and platforms without `bwrap`.
+- [ ] Implement a stateful `IPython` executor inside the sandbox (using a separate session because `Session.tool` is
+  immutable) that reports lost variables after interrupts or crashes.
+
+## v2.2.0: Skills and ecosystem standards
+
+Adopt agent standards last, as outer-layer files and tools outside `kalita-core`.
+
+- [ ] Load `AGENTS.md` (and compatible repo instruction files) as initial harness or user context under workspace
+  trust, leaving `Session.system` unchanged.
+- [ ] Load `SKILL.md` skills and helper scripts on demand from user or project directories in separate namespaces (no
+  shadowing of user skills), leaving the base system prompt unchanged.
+- [ ] Restrict MCP server definitions to user config and connect them via host proxies or CLI wrappers with explicit
+  per-server/per-tool approval (not inheriting `bash` `auto`) and output caps.
+- [ ] Expose structured JSON event streams and editor/CI adapters (such as ACP) over stdio or `0600` Unix sockets.

@@ -1,0 +1,29 @@
+schema = 1
+date = 2026-12-25
+
+[[fix]]
+scope = "core"
+summary = "Initialize session start time on harness messages and use saturating counters"
+details = [
+  "Set State.started on the first non-human User record so subagent elapsed meters stay accurate.",
+  "Use saturating_add for ticket, turn, reply, and token counters and fix Record::Begin out path doc.",
+]
+
+[[docs]]
+scope = "docs"
+summary = "Add staged bilingual roadmap and SemVer versioning policy"
+details = [
+  "Document vX.Y.Z rules in CONTRIBUTING.md matching Cargo.toml workspace version.",
+  "Define core principles: short prompt without fixed workflows, project-scoped .kalita/ state, safe defaults, pure core.",
+  "Break milestones from v0.1.0 (done) through v1.0.0 single-agent release, v2.0.0 swarm, v2.1.0 executors, and v2.2.0 standards.",
+  "Link Roadmap and Changelog from README.md and README.ru.md.",
+]
+
+[[chore]]
+scope = "repo"
+summary = "Add dated TOML changelog, custom pre-commit hooks, and clippy too_many_lines"
+details = [
+  "Specify schema v1 with canonical section ordering in changelog/README.md and validate via scripts/check_changelog.py.",
+  "Enforce file length, Rust headers, crate boundaries, core purity, and commit format via pre-commit and commit-msg hooks.",
+  "Enable clippy::too_many_lines across the workspace and split long functions in kalita-core.",
+]

@@ -31,7 +31,7 @@ Inside the core:
 
 ## Development
 
-Requires Linux (for the `bwrap` sandbox and `just docs`), Rust, [just](https://just.systems) and
+Requires Linux (for the `bwrap` sandbox and `just docs`), Rust, Python 3.11+, [just](https://just.systems) and
 [pre-commit](https://pre-commit.com).
 
 ```sh
@@ -44,6 +44,8 @@ Run `just` to see all commands from the [`justfile`](justfile).
 ## Documents
 
 - [Architecture](docs/architecture.html) (in Russian; clone the repository and run `just docs` to view it)
+- [Roadmap](ROADMAP.md)
+- [Changelog](changelog/README.md)
 - [Contributing](CONTRIBUTING.md)
 - [Rules for agents](AGENTS.md)
 
