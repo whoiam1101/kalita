@@ -26,6 +26,14 @@ refs = ["#1"]
 
 [[chore]]
 scope = "repo"
+summary = "Switch project license from MIT to Apache-2.0"
+details = [
+  "Replace LICENSE with the Apache License, Version 2.0 and update Cargo.toml, README.md, and README.ru.md.",
+  "Allow Apache-2.0 in deny.toml.",
+]
+
+[[chore]]
+scope = "repo"
 summary = "Add dated TOML changelog, custom pre-commit hooks, and clippy too_many_lines"
 details = [
   "Specify schema v1 with canonical section ordering in changelog/README.md and validate via scripts/check_changelog.py.",

@@ -50,4 +50,4 @@ just check
 
 ## Лицензия
 
-[MIT](LICENSE) © Samvel Safaryan <samvelsafaryan1313@gmail.com>
+[Apache-2.0](LICENSE) © Samvel Safaryan <samvelsafaryan1313@gmail.com>

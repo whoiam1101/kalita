@@ -6,7 +6,7 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 authors = ["Samvel Safaryan <samvelsafaryan1313@gmail.com>"]
-license = "MIT"
+license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]

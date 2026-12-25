@@ -51,4 +51,4 @@ Run `just` to see all commands from the [`justfile`](justfile).
 
 ## License
 
-[MIT](LICENSE) © Samvel Safaryan <samvelsafaryan1313@gmail.com>
+[Apache-2.0](LICENSE) © Samvel Safaryan <samvelsafaryan1313@gmail.com>
