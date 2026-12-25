@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2480 800" width="360" height="116" role="img" aria-label="Kalita">
+  <title>Kalita</title>
+  <!-- Pure black app tile with 5x5 brutalist K -->
+  <rect x="32" y="32" width="736" height="736" rx="96" fill="#000000" stroke="#1E1E1E" stroke-width="6"/>
+  <path fill="#4FB3E8" d="M 160 160 H 256 V 640 H 160 Z"/>
+  <path fill="#FF7A1A" d="M 544 160 H 640 V 352 H 544 V 448 H 640 V 640 H 544 V 544 H 448 V 448 H 352 V 352 H 448 V 256 H 544 Z"/>
+
+  <!-- Orthogonal grid tail: ALITA (Kalita light-theme ink #10223A) -->
+  <g fill="#10223A">
+    <!-- A -->
+    <path fill-rule="evenodd" d="M 864 160 H 1152 V 640 H 1056 V 448 H 960 V 640 H 864 Z M 960 256 V 352 H 1056 V 256 Z"/>
+    <!-- L -->
+    <path d="M 1232 160 H 1328 V 544 H 1520 V 640 H 1232 Z"/>
+    <!-- I -->
+    <path d="M 1600 160 H 1696 V 640 H 1600 Z"/>
+    <!-- T -->
+    <path d="M 1776 160 H 2064 V 256 H 1968 V 640 H 1872 V 256 H 1776 Z"/>
+    <!-- A -->
+    <path fill-rule="evenodd" d="M 2144 160 H 2432 V 640 H 2336 V 448 H 2240 V 640 H 2144 Z M 2240 256 V 352 H 2336 V 256 Z"/>
+  </g>
+</svg>

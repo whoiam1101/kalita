@@ -1,6 +1,11 @@
-# Kalita
+<!-- markdownlint-disable MD033 MD041 -->
+<div align="center">
 
-![Kalita](assets/logo.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
+  <img src="assets/banner-light.svg" alt="Kalita" width="360">
+</picture>
 
 [![CI][ci-badge]][ci-url]
 [![Coverage][cov-badge]](.github/workflows/ci.yml)
@@ -11,6 +16,9 @@
 [![Platform][os-badge]](#development)
 
 English | [Русский](README.ru.md)
+
+</div>
+<!-- markdownlint-enable MD033 MD041 -->
 
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: only the core is ready.
 

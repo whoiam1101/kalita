@@ -34,6 +34,14 @@ details = [
   "Add CI, kalita-core 100% coverage, Apache-2.0 license, Rust 2024, unsafe-forbidden, version, and Linux badges to README.md and README.ru.md.",
 ]
 
+[[docs]]
+scope = "docs"
+summary = "Center logo banner with orthogonal ALITA wordmark in README headers"
+details = [
+  "Add theme-aware assets/banner-light.svg and assets/banner-dark.svg pairing the black-tile K logo with matching orthogonal ALITA lettering.",
+  "Replace the top heading in README.md and README.ru.md with a centered header block for the banner, badges, and language links.",
+]
+
 [[ci]]
 scope = "ci"
 summary = "Ignore bogus major tag bumps from crate-ci/typos sub-crates in Dependabot"

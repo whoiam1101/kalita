@@ -1,6 +1,11 @@
-# Kalita
+<!-- markdownlint-disable MD033 MD041 -->
+<div align="center">
 
-![Kalita](assets/logo.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
+  <img src="assets/banner-light.svg" alt="Kalita" width="360">
+</picture>
 
 [![CI][ci-badge]][ci-url]
 [![Покрытие][cov-badge]](.github/workflows/ci.yml)
@@ -11,6 +16,9 @@
 [![Платформа][os-badge]](#разработка)
 
 [English](README.md) | Русский
+
+</div>
+<!-- markdownlint-enable MD033 MD041 -->
 
 Экономный и надёжный агент для кода в терминале, написан на Rust. Проект в начале пути: готово только ядро.
 
