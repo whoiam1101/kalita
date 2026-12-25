@@ -19,6 +19,13 @@ details = [
   "Link Roadmap and Changelog from README.md and README.ru.md.",
 ]
 
+[[docs]]
+scope = "docs"
+summary = "Highlight Freehand inspiration at the top of README files"
+details = [
+  "Add a top callout in README.md and README.ru.md summarizing the Freehand motivation and Kalita's local-use additions.",
+]
+
 [[ci]]
 scope = "ci"
 summary = "Ignore bogus major tag bumps from crate-ci/typos sub-crates in Dependabot"

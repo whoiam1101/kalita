@@ -4,6 +4,10 @@ English | [Русский](README.ru.md)
 
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: only the core is ready.
 
+> **Inspired by [Freehand](https://arxiv.org/abs/2612.02442):** one `bash` tool, own memory, and a meter instead of
+> dozens of tools and fixed workflows. On top of that, Kalita adds a sandbox, a crash-safe journal, and cache-aware
+> unloading for local work.
+
 ## The name
 
 **Kalita** (Russian: *калита́*, ka-lee-TAH) is an Old Russian word for a money pouch worn on the belt.
