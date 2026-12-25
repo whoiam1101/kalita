@@ -1,5 +1,15 @@
 # Kalita
 
+![Kalita](assets/logo.svg)
+
+[![CI][ci-badge]][ci-url]
+[![Coverage][cov-badge]](.github/workflows/ci.yml)
+[![License][lic-badge]](LICENSE)
+[![Rust][rust-badge]](Cargo.toml)
+[![Unsafe forbidden][safe-badge]](Cargo.toml)
+[![Version][ver-badge]](ROADMAP.md)
+[![Platform][os-badge]](#development)
+
 English | [Русский](README.ru.md)
 
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: only the core is ready.
@@ -56,3 +66,12 @@ Run `just` to see all commands from the [`justfile`](justfile).
 ## License
 
 [Apache-2.0](LICENSE) © Samvel Safaryan <samvelsafaryan1313@gmail.com>
+
+[ci-badge]: https://img.shields.io/github/actions/workflow/status/whoiam1101/kalita/ci.yml?style=flat-square&label=CI
+[ci-url]: https://github.com/whoiam1101/kalita/actions/workflows/ci.yml
+[cov-badge]: https://img.shields.io/badge/kalita--core_coverage-100%25-2ea44f?style=flat-square
+[lic-badge]: https://img.shields.io/badge/license-Apache--2.0-4fb3e8?style=flat-square
+[rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
+[safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
+[ver-badge]: https://img.shields.io/badge/version-0.1.0-14405f?style=flat-square
+[os-badge]: https://img.shields.io/badge/platform-Linux-28415a?style=flat-square&logo=linux&logoColor=white

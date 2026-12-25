@@ -26,6 +26,14 @@ details = [
   "Add a top callout in README.md and README.ru.md summarizing the Freehand motivation and Kalita's local-use additions.",
 ]
 
+[[docs]]
+scope = "docs"
+summary = "Add project SVG logo and status badges to README files"
+details = [
+  "Add Pi-inspired minimalist orthogonal SVG logo on a black tile in assets/logo.svg and embed it in README.md and README.ru.md.",
+  "Add CI, kalita-core 100% coverage, Apache-2.0 license, Rust 2024, unsafe-forbidden, version, and Linux badges to README.md and README.ru.md.",
+]
+
 [[ci]]
 scope = "ci"
 summary = "Ignore bogus major tag bumps from crate-ci/typos sub-crates in Dependabot"
