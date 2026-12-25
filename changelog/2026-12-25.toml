@@ -49,6 +49,15 @@ refs = ["#1"]
 
 [[chore]]
 scope = "repo"
+summary = "Add dev-workflow agent skill for stage orchestration and multi-axis review"
+details = [
+  "Add .agents/skills/dev-workflow/SKILL.md defining the orchestrator loop, slice commits, and human gates.",
+  "Add .agents/skills/dev-workflow/references/review-axes.md with core and situational review axes and a structured brief contract.",
+  "Link dev-workflow from AGENTS.md.",
+]
+
+[[chore]]
+scope = "repo"
 summary = "Switch project license from MIT to Apache-2.0"
 details = [
   "Replace LICENSE with the Apache License, Version 2.0 and update Cargo.toml, README.md, and README.ru.md.",

@@ -10,3 +10,4 @@ Run `just check` before finishing.
 - Follow the commit message format in [CONTRIBUTING.md](CONTRIBUTING.md) (`<type>(<scope>): <summary>`, optional body
   and issue footer, max 10 lines).
 - Log behavior, architecture, docs, or tooling changes in [changelog/](changelog/README.md) using the dated TOML schema.
+- Follow [dev-workflow](.agents/skills/dev-workflow/SKILL.md) for roadmap stages, multi-axis reviews, and releases.
