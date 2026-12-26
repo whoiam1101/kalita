@@ -10,3 +10,11 @@ details = [
   "Link the doctrine and memory design from README, ROADMAP, AGENTS.md, and dev-workflow, adding doctrine checklist items and Security review triggers on DOCTRINE*.md and docs/memory*.md edits.",
   "Schedule project graph memory (v0.6.0), TUI graph browsing (v0.8.0), and optional embeddings (v1.1.0) in ROADMAP*.md, and update docs/architecture.html with kalita-memory and the reconciled sandbox/config threat model.",
 ]
+
+[[docs]]
+scope = "docs"
+summary = "Schedule curl installer in v0.5.0 and brew, update, and uninstall in v1.2.0"
+details = [
+  "Add a minimal Linux release workflow and SHA-256-verified curl installer (install.sh) to v0.5.0 in ROADMAP.md and ROADMAP.ru.md.",
+  "Add v1.2.0 covering homebrew-tap distribution, explicit SHA-256/attestation-verified kalita update, and symlink-safe kalita uninstall.",
+]

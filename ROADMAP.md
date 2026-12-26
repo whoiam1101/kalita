@@ -78,6 +78,9 @@ Connect all three API families, add base `manual` enforcement, and ship the `kal
   headless runs under `--no-sandbox`.
 - [ ] Ship the headless `kalita` CLI and `kalita clean` (`--cache`, `--sessions`, `--all`) with symlink-safe deletion
   and active-session lock checks.
+- [ ] Add a minimal release workflow (SHA-pinned actions, minimal tag-only permissions) publishing Linux tarballs,
+  `SHA256SUMS`, and a fail-closed HTTPS-only `curl` installer (`install.sh`) that verifies SHA-256 checksums in a
+  private `mktemp -d` and atomically installs `kalita` into `~/.local/bin` without overwriting symlinks.
 
 ## v0.6.0: Project graph memory
 
@@ -159,6 +162,19 @@ Add optional vector search on top of the project memory graph without introducin
   (supporting cloud APIs and local servers such as Ollama or `llama.cpp`).
 - [ ] Store rebuildable vectors in `project/.kalita/cache/memory.idx` tagged with `(model, dims)` and fuse exact
   safe-Rust cosine search with lexical and graph ranking via Reciprocal Rank Fusion.
+
+## v1.2.0: Distribution, updates, and uninstall
+
+Expand installation and lifecycle tooling after `v1.0.0`.
+
+- [ ] Publish a Homebrew formula (`homebrew-tap`) updated automatically on release tags, with caveats noting system
+  `bubblewrap` setup on Linux.
+- [ ] Publish signed provenance/attestations alongside `SHA256SUMS` and add explicit `kalita update` (pinning
+  HTTPS-only official origins independent of `.kalita/config.toml`, rejecting silent downgrades by default, deferring
+  package-manager installs such as Homebrew to `brew upgrade`, atomic replacement, and zero silent background updates).
+- [ ] Add `kalita uninstall` to remove the installed binary (deferring package-manager installs such as Homebrew to
+  `brew uninstall`) and optionally clean user config and state outside repositories (`~/.config/kalita/`,
+  `$XDG_STATE_HOME/kalita/`) with symlink-safe deletion.
 
 ## v2.0.0: Project-scoped multi-agent swarm
 
