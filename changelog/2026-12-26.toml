@@ -1,0 +1,12 @@
+schema = 1
+date = 2026-12-26
+
+[[docs]]
+scope = "docs"
+summary = "Add project doctrine and graph memory design specification"
+details = [
+  "Add DOCTRINE.md and DOCTRINE.ru.md with Kalita's core invariants, including offline-by-default sandboxing and project-scoped graph memory.",
+  "Add docs/memory.md and docs/memory.ru.md specifying kalita-memory, sharded JSONL storage, hybrid retrieval, terminal graph visualization, and optional v1.1.0 embeddings.",
+  "Link the doctrine and memory design from README, ROADMAP, AGENTS.md, and dev-workflow, adding doctrine checklist items and Security review triggers on DOCTRINE*.md and docs/memory*.md edits.",
+  "Schedule project graph memory (v0.6.0), TUI graph browsing (v0.8.0), and optional embeddings (v1.1.0) in ROADMAP*.md, and update docs/architecture.html with kalita-memory and the reconciled sandbox/config threat model.",
+]

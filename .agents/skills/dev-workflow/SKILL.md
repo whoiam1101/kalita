@@ -11,8 +11,9 @@ You are the **orchestrator**. Delegate code changes to implementer subagents and
 read-only reviewer subagents. Reserve your own context for scoping, completeness verification,
 triage, `just check`, and git/release operations.
 
-Follow [CONTRIBUTING.md](../../../CONTRIBUTING.md) for coding, testing, commit, and SemVer rules,
-and [changelog/README.md](../../../changelog/README.md) for changelog entries.
+Follow [DOCTRINE.md](../../../DOCTRINE.md) for design boundaries,
+[CONTRIBUTING.md](../../../CONTRIBUTING.md) for coding, testing, commit, and SemVer rules, and
+[changelog/README.md](../../../changelog/README.md) for changelog entries.
 
 **Entry points**: start at Step 1 for a roadmap stage or multi-file feature, Step 4 for a
 standalone multi-axis review (treating the requested scope or working diff as the checklist), or
@@ -31,11 +32,12 @@ Pause and wait for explicit user approval at two points:
 ## 1. Scope and Decompose
 
 1. Record `<stage-base>` (`git rev-parse HEAD`) before any subtask commits.
-2. Read the target stage in [ROADMAP.md](../../../ROADMAP.md) and the relevant sections of
+2. Read [DOCTRINE.md](../../../DOCTRINE.md), the target stage in
+   [ROADMAP.md](../../../ROADMAP.md), and the relevant sections of
    [docs/architecture.html](../../../docs/architecture.html). Delegate broad codebase surveys to a
    read-only `research` subagent.
 3. Write a concrete **acceptance checklist** mapping every target `ROADMAP.md` bullet, relevant
-   `docs/architecture.html` invariant, and required test.
+   `DOCTRINE.md` boundary and `docs/architecture.html` invariant, and required test.
 4. Choose the execution shape:
    - **Compact stage** (single slice): one implementer subagent covering the stage.
    - **Multi-subtask stage**: ordered vertical subtasks with explicit file/module ownership so
@@ -59,8 +61,9 @@ and Release** (Step 6).
 
 1. Launch an implementer subagent with:
    - its exact acceptance checklist items and file/module ownership;
-   - pointers to the relevant [docs/architecture.html](../../../docs/architecture.html) sections
-     and [CONTRIBUTING.md](../../../CONTRIBUTING.md) constraints;
+   - pointers to [DOCTRINE.md](../../../DOCTRINE.md), the relevant
+     [docs/architecture.html](../../../docs/architecture.html) sections, and
+     [CONTRIBUTING.md](../../../CONTRIBUTING.md) constraints;
    - explicit boundaries: edit only assigned ownership paths, leave `git commit`, `git tag`, and
      `git push` to the orchestrator, keep changes minimal with invariant and failure-path tests,
      and verify `just lint` and `just test` pass locally.

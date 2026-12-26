@@ -41,6 +41,7 @@ inside the project folder.
 | [`kalita-core`](crates/kalita-core) | State machine, journal format, unloading rule, contracts | ready |
 | `kalita-host` | Journal on disk, running commands, sandbox, main loop | planned |
 | `kalita-provider` | API formats and transport | planned |
+| `kalita-memory` | Project graph memory, search, and terminal graph views | planned |
 | `kalita-tui` | Interface | planned |
 | `kalita` | Binary | planned |
 
@@ -65,7 +66,9 @@ Run `just` to see all commands from the [`justfile`](justfile).
 
 ## Documents
 
+- [Doctrine](DOCTRINE.md)
 - [Architecture](docs/architecture.html) (in Russian; clone the repository and run `just docs` to view it)
+- [Project graph memory](docs/memory.md)
 - [Roadmap](ROADMAP.md)
 - [Changelog](changelog/README.md)
 - [Contributing](CONTRIBUTING.md)

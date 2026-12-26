@@ -11,7 +11,8 @@ Use all four axes by default for code stages.
 
 Check:
 
-- Alignment with [docs/architecture.html](../../../../docs/architecture.html) and the target
+- Alignment with [DOCTRINE.md](../../../../DOCTRINE.md),
+  [docs/architecture.html](../../../../docs/architecture.html), and the target
   [ROADMAP.md](../../../../ROADMAP.md) items.
 - Semantic core purity and crate boundaries beyond static import checks (e.g., hidden global state,
   wall-clock assumptions, or leaking host details across `kalita-core` ports).
@@ -22,8 +23,10 @@ Check:
 
 ### 2. Security and Isolation
 
-Check against Kalita's threat model in [ROADMAP.md](../../../../ROADMAP.md) and
-[docs/architecture.html](../../../../docs/architecture.html):
+Check against Kalita's threat model in [DOCTRINE.md](../../../../DOCTRINE.md),
+[ROADMAP.md](../../../../ROADMAP.md),
+[docs/architecture.html](../../../../docs/architecture.html), and
+[docs/memory.md](../../../../docs/memory.md):
 
 - Fail-closed defaults: sandbox startup and probe failures, `--no-sandbox` forcing `manual` even
   interactively, non-TTY `--no-sandbox` refusal, and config trust violations.
@@ -68,7 +71,7 @@ Check:
 Add or prune axes to match the stage:
 
 - **TUI and Terminal** (add for `kalita-tui` stages): verify terminal invariants in
-  [ROADMAP.md](../../../../ROADMAP.md) (`v0.6.0`/`v0.7.0`) and
+  [ROADMAP.md](../../../../ROADMAP.md) (`v0.7.0`/`v0.8.0`) and
   [docs/architecture.html](../../../../docs/architecture.html) — Alternate Screen restore on exit
   and panic, ANSI/OSC sanitization, Unicode width and `SIGWINCH` reflow, Bracketed Paste, focus
   preservation during `manual` prompts, Cyrillic shortcuts, and ANSI-16 light/dark themes.
@@ -79,8 +82,8 @@ Add or prune axes to match the stage:
   cross-format conversion fidelity, and cache-prefix drop behavior.
 - **Docs or tooling-only stages**: run **Architecture and Contracts** and **Tests and
   Maintainability**; include **Security and Isolation** when scripts, hooks, CI workflows,
-  permissions, agent workflow/guardrail docs (`.agents/skills/`, `AGENTS.md`), or dependency
-  policy configs (`deny.toml`) change.
+  permissions, doctrine, memory-spec, or guardrail docs (`DOCTRINE*.md`, `docs/memory*.md`,
+  `.agents/skills/`, `AGENTS.md`), or dependency policy configs (`deny.toml`) change.
 
 ## Reviewer Brief Contract
 

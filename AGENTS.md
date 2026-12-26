@@ -1,6 +1,7 @@
 # Kalita
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md). Architecture: [docs/architecture.html](docs/architecture.html).
+Follow [DOCTRINE.md](DOCTRINE.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Architecture:
+[docs/architecture.html](docs/architecture.html).
 Run `just check` before finishing.
 
 - [`kalita-core`](crates/kalita-core) has no I/O, clock or async and depends on no other Kalita crate.

@@ -6,11 +6,13 @@ We number releases using the `vX.Y.Z` rules in [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Principles
 
+Core design invariants live in [DOCTRINE.md](DOCTRINE.md).
+
 - **No fixed workflows**: keep the system prompt short, describing the environment and tool usage rather than a work
   process.
-- **Project-scoped state**: store sessions, caches, and agent metadata inside `project/.kalita/`, with `kalita clean`
-  for cleanup. Keep endpoints, `key_env` names, repo trust decisions, and base security policy in user config outside
-  the repository.
+- **Project-scoped state**: store sessions, caches, project graph memory ([docs/memory.md](docs/memory.md), planned
+  outside `kalita-core`), and agent metadata inside `project/.kalita/`, with `kalita clean` for cleanup. Keep
+  endpoints, `key_env` names, repo trust decisions, and base security policy in user config outside the repository.
 - **Safe defaults**: run in `auto` mode inside a verified offline-by-default sandbox, support `manual` mode via config
   or CLI, and force `manual` mode under `--no-sandbox`.
 - **Pure core**: keep [`kalita-core`](crates/kalita-core) free of I/O, clocks, async, and network code across all
@@ -77,7 +79,26 @@ Connect all three API families, add base `manual` enforcement, and ship the `kal
 - [ ] Ship the headless `kalita` CLI and `kalita clean` (`--cache`, `--sessions`, `--all`) with symlink-safe deletion
   and active-session lock checks.
 
-## v0.6.0: Minimal TUI foundation
+## v0.6.0: Project graph memory
+
+Add persistent project-scoped graph memory outside `kalita-core` (design in [docs/memory.md](docs/memory.md)).
+
+- [ ] Build `kalita-memory` with sharded append-only JSONL (`project/.kalita/memory/events/*.jsonl`), optional
+  `snapshot.jsonl` compaction, rebuildable `cache/memory.idx`, and crash-safe fold semantics with an independent schema
+  version.
+- [ ] Record deterministic 0-token episodic and file/commit anchor nodes from `journal.jsonl` and git, automatically
+  flagging changed anchors as `[stale]`, with `supersedes` history chains and strict per-node size caps.
+- [ ] Expose a sandbox `kalita-mem` CLI over a `0600` per-session authenticated host Unix-socket broker (working under
+  `--unshare-net` behind the RO `.kalita/` stub) that rejects write RPCs in `--ro-bind`/`read-only` sessions, resolves
+  `--file`/`anchored_to` strictly inside the project root via component-wise `openat` + `O_NOFOLLOW` (rejecting
+  symlinks, `..`, and `.kalita/`), enforces per-call/per-session write quotas and secret redaction, attaches optional
+  `human: false` retrieval notes atomically alongside human turns (preserving `VERSION = 1` and KV cache), and adds
+  `kalita clean --memory`.
+- [ ] Implement pure safe Rust hybrid search (file anchors, BM25/trigrams, 1-2 hop traversal) and ANSI/OSC/C0-sanitized
+  terminal visualization via `kalita mem graph` (focused ANSI-16 Unicode trees, graph overview, and safely escaped
+  `--format dot|mermaid|json`).
+
+## v0.7.0: Minimal TUI foundation
 
 Build `kalita-tui` around one borderless stream in Alternate Screen.
 
@@ -94,7 +115,7 @@ Build `kalita-tui` around one borderless stream in Alternate Screen.
 - [ ] Show a priority-truncated status bar (keeping `--no-sandbox` and `auto`/`manual` on narrow panes), use the
   terminal ANSI-16 semantic palette for light and dark themes, and support Cyrillic keyboard layouts for shortcuts.
 
-## v0.7.0: Operator control and TUI inspection
+## v0.8.0: Operator control and TUI inspection
 
 Give operators direct control over commands, memory, and budgets without adding dashboard panels.
 
@@ -105,35 +126,47 @@ Give operators direct control over commands, memory, and budgets without adding 
 - [ ] View saved `work/out/` files and switch or resume sessions through a compact palette.
 - [ ] Trigger structured `Input::Edit` actions (turn rewind, output unload, or `$EDITOR` handoff) and adjust turn
   caps, dollar limits, and timeouts from UI and CLI.
+- [ ] Browse the project memory graph interactively in the terminal (`kalita mem browse` and TUI palette) with
+  ANSI/OSC/C0-sanitized rendering, keyboard navigation, incoming/outgoing edges, type/`stale` filters, and `/` search.
 
-## v0.8.0: Network proxy, kernel hardening, and benchmarks
+## v0.9.0: Network proxy, kernel hardening, and benchmarks
 
 Extend isolation beyond `bwrap` basics and measure token economics on actual workloads.
 
 - [ ] Add an optional host HTTP/HTTPS allowlist proxy (extending `v0.2.0` `--unshare-net`) that blocks loopback,
   RFC1918, link-local, IMDS, and DNS-rebinding targets.
 - [ ] Layer `seccomp` and Landlock restrictions on Linux kernels that support them.
-- [ ] Redact known secrets in tool output and `transcript.json` diffs before provider submission, and enforce
-  `0700`/`0600` permissions on `.kalita/` and `journal.jsonl`.
-- [ ] Benchmark cost and solve rate for context edits and `plan` unloading on Claude (`count` mode first) and other
-  models to pick default `unload` settings and decide whether mid-run unloading is needed before `v1.0.0`.
+- [ ] Redact known secrets in tool output, `transcript.json` diffs, and graph memory before persistence or provider
+  submission, and enforce `0700`/`0600` permissions on `.kalita/`, `journal.jsonl`, and `.kalita/memory/`.
+- [ ] Benchmark cost and solve rate for context edits, `plan` unloading (starting in `count` mode on Claude), and
+  project graph memory to pick defaults and decide whether mid-run unloading is needed before `v1.0.0`.
 
 ## v1.0.0: Single-agent release
 
 Freeze contracts for the single-agent release.
 
-- [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION = 1`, and `kalita-core` port
-  traits.
+- [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION = 1`, `kalita-memory` event
+  schema version, and `kalita-core` port traits.
 - [ ] Lock personal/project config schema and CLI flags.
 - [ ] Verify crash recovery, sandbox invariants, and automated PTY/`vt100` TUI stability (resize storms, output
   floods, paste, panic restore) across end-to-end checks.
+
+## v1.1.0: Optional semantic embeddings
+
+Add optional vector search on top of the project memory graph without introducing `unsafe` ML runtimes.
+
+- [ ] Add an optional OpenAI-compatible `/v1/embeddings` client in `kalita-provider` configured strictly in user config
+  (supporting cloud APIs and local servers such as Ollama or `llama.cpp`).
+- [ ] Store rebuildable vectors in `project/.kalita/cache/memory.idx` tagged with `(model, dims)` and fuse exact
+  safe-Rust cosine search with lexical and graph ranking via Reciprocal Rank Fusion.
 
 ## v2.0.0: Project-scoped multi-agent swarm
 
 Scale to project-scoped multi-agent coordination while preserving v1 single-agent journal and CLI compatibility.
 
-- [ ] Run a host broker with authenticated Unix-socket mailboxes (never exposing raw mailbox files to sandboxes) so
-  agents wake on incoming messages with brief `Idle` coalescing rather than polling for tokens.
+- [ ] Run a host broker with authenticated Unix-socket mailboxes and serialized access to shared project graph memory
+  (never exposing raw mailbox or memory files to sandboxes, and rejecting memory writes from `read-only` child agents)
+  so agents wake on incoming messages with brief `Idle` coalescing rather than polling for tokens.
 - [ ] Expose sandbox CLI helpers so operators and active agents can spawn subagents and message peers in the same
   project, explained in a few prompt lines with no fixed roles or workflows.
 - [ ] Isolate per-agent `.kalita/home`, tag peer messages as untrusted (`human: false`), enforce shared budget
