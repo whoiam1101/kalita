@@ -1,0 +1,11 @@
+schema = 1
+date = 2026-12-27
+
+[[docs]]
+scope = "docs"
+summary = "Schedule optional bash DAG evaluation in v0.9.0 before v1.0.0 freeze"
+details = [
+  "Add a v0.9.0 evaluation item in ROADMAP.md and ROADMAP.ru.md for optional DAG execution over native bash calls using model-chosen id and after fields.",
+  "Specify pure kalita-core validation (id charset/length, cycles, duplicate ids, missing refs, mixed-batch rejection), per-call Begin/End journal fold on kill -9, process-group teardown, and serialized kalita-mem broker access.",
+  "Specify host-layer batch approval (allow/ask/deny precedence and ANSI/OSC/C0-sanitized whole-graph manual prompts), RO plus host-side no-edit transcript.json protection with sequential --no-sandbox fallback, and unpinning v1.0.0 journal VERSION from 1.",
+]

@@ -143,13 +143,34 @@ Extend isolation beyond `bwrap` basics and measure token economics on actual wor
   submission, and enforce `0700`/`0600` permissions on `.kalita/`, `journal.jsonl`, and `.kalita/memory/`.
 - [ ] Benchmark cost and solve rate for context edits, `plan` unloading (starting in `count` mode on Claude), and
   project graph memory to pick defaults and decide whether mid-run unloading is needed before `v1.0.0`.
+- [ ] Evaluate optional DAG execution over native `bash` calls on live workloads (measuring latency, turns, cost, solve
+  rate, and invalid-DAG rate) before freezing `journal.jsonl` `VERSION` in `v1.0.0`:
+  - **Optional lever on the single `bash` tool**: add optional `id` (a model-chosen vertex ID distinct from provider
+    `Call.id`) and `after` fields to `bash` so the model may declare a DAG across one `Reply.calls` batch without
+    adding a second tool or custom DSL; batches without `id`/`after` keep strict sequential order, while mixed batches
+    combining DAG and non-DAG calls fail closed before execution.
+  - **Execution semantics**: root vertices with no dependencies run in parallel inside the session's shared workspace
+    and sandbox profile (distinct from `v2.0.0` `git worktree` isolation) up to a host concurrency cap; vertices with
+    `after: [...]` start only after every parent finishes `RunStatus::Ok`, otherwise descendants skip with
+    `RunStatus::NotRun` naming the failed dependency; each vertex keeps its own `Wire::result` and `work/out/` file.
+  - **Core and journal invariants**: validate safe `id` charset/length, cycles, duplicate `id`s, and missing `after`
+    refs purely in `kalita-core` before running anything (failing invalid batches with `RunStatus::NotRun`); fold
+    partial `kill -9` crashes per vertex (`Ok`/`Unknown`/`NotRun`) with per-call `Begin`/`End` records, bumping
+    `VERSION` in `crates/kalita-core/src/record.rs` if adopted; tear down all in-flight vertex process groups on cancel
+    or interrupt and keep `kalita-mem` broker appends/quotas serialized under concurrency.
+  - **Host approval and `transcript.json` safety**: keep whole-graph `manual` and `v0.8.0` `allow`/`ask`/`deny`
+    evaluation in a host-layer batch gate outside `kalita-core` before dispatching root `Executor::run` calls (`deny`
+    fails closed and skips descendants with `RunStatus::NotRun`; `ask`/whole-graph prompts resolve before spawning and
+    render bounded, ANSI/OSC/C0-sanitized `id`, `label`, edges, and full commands without silent truncation); mount
+    `transcript.json` read-only inside `bwrap`, ignore `transcript.json` edits host-side across parallel batches, and
+    fall back to sequential execution under `--no-sandbox`.
 
 ## v1.0.0: Single-agent release
 
 Freeze contracts for the single-agent release.
 
-- [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION = 1`, `kalita-memory` event
-  schema version, and `kalita-core` port traits.
+- [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION`, `kalita-memory` event schema
+  version, and `kalita-core` port traits.
 - [ ] Lock personal/project config schema and CLI flags.
 - [ ] Verify crash recovery, sandbox invariants, and automated PTY/`vt100` TUI stability (resize storms, output
   floods, paste, panic restore) across end-to-end checks.
