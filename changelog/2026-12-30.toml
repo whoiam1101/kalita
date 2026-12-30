@@ -36,6 +36,15 @@ details = [
   "Atomically create 0600 .kalita/.gitignore (*) via linkat without clobbering existing regular files during SessionLayout::prepare and ensure_kalita_gitignore.",
 ]
 
+[[feat]]
+scope = "provider"
+summary = "Add kalita-provider contracts and shared HTTP/SSE Model transport"
+details = [
+  "Define Format, Decoder, Endpoint, Http, Failure, and Usage cost calculation in kalita-provider depending solely on kalita-core.",
+  "Implement blocking Model transport over hyper, hyper-rustls (aws-lc-rs with native OS roots), and a persistent single-worker Tokio runtime with pre-flight context window checks, WHATWG text/event-stream framing, Retry-After/exponential backoff with Live::Reset, <= 200 ms cancellation across connect/TTFT/stream/backoff, redirect refusal, and credential redaction.",
+  "Allow BSD-3-Clause and ISC in deny.toml for rustls/aws-lc-rs transitive cryptography crates.",
+]
+
 [[fix]]
 scope = "core"
 summary = "Prevent usize overflow in Record::Edit bounds check on crafted journals"

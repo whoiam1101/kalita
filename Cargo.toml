@@ -10,15 +10,25 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+httpdate = "1"
+hyper = { version = "1", features = ["client", "http1", "http2"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "native-tokio", "tls12"] }
+hyper-util = { version = "0.1", default-features = false, features = ["client", "client-legacy", "http1", "http2", "tokio"] }
 process-wrap = { version = "11", default-features = false, features = ["std", "process-session"] }
 rustix = { version = "1", features = ["event", "fs", "pipe", "process"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: messages go back to the provider in their own spelling, so its cache works.
 # float_roundtrip: a number read from the journal is exactly the number that was written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
 tempfile = "3"
+tokio = { version = "1", default-features = false, features = ["net", "rt", "rt-multi-thread", "time"] }
 toml = "1"
+tower-service = "0.3"
 url = "2"
 
 [workspace.lints.rust]
