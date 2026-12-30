@@ -5,12 +5,19 @@
  * `project_root` errors, read-only (`0400`/`0500`) file and subdirectory
  * handling, and non-UTF-8 Unix filenames.
  */
-use kalita_host::{CleanError, CleanOptions, CleanReport, MAX_CLEAN_DEPTH, clean_project};
+use kalita_host::{
+    CleanError, CleanOptions, CleanReport, Journal, MAX_CLEAN_DEPTH, SessionLayout, clean_project,
+};
 use std::{
     error::Error,
     fs, io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
 };
 use tempfile::tempdir;
 
@@ -232,29 +239,69 @@ fn read_only_files_and_subdirs_clean_cleanly_while_readonly_session_without_lock
     assert!(!project.join(".kalita/sessions").exists());
 
     // 2. A `0500` session dir WITHOUT `session.lock` must fail closed with PermissionDenied
-    // rather than `fchmod`ing before acquiring `session.lock`.
-    let ro_session_proj = dir.path().join("ro_session_no_lock");
-    let ro_session = ro_session_proj.join(".kalita/sessions/s_no_lock");
-    fs::create_dir_all(&ro_session)?;
-    let keep = ro_session.join("data.txt");
-    fs::write(&keep, b"still-here")?;
-    fs::set_permissions(&ro_session, fs::Permissions::from_mode(0o500))?;
-    let _restore = RestoreModeGuard(ro_session.clone());
+    // rather than `fchmod`ing before acquiring `session.lock` (skipped under root where
+    // `CAP_DAC_OVERRIDE` permits `O_CREAT` on `0o500`).
+    if !rustix::process::geteuid().is_root() {
+        let ro_session_proj = dir.path().join("ro_session_no_lock");
+        let ro_session = ro_session_proj.join(".kalita/sessions/s_no_lock");
+        fs::create_dir_all(&ro_session)?;
+        let keep = ro_session.join("data.txt");
+        fs::write(&keep, b"still-here")?;
+        fs::set_permissions(&ro_session, fs::Permissions::from_mode(0o500))?;
+        let _restore = RestoreModeGuard(ro_session.clone());
 
-    let err = clean_project(
-        &ro_session_proj,
-        CleanOptions {
-            sessions: true,
-            ..CleanOptions::default()
-        },
-    )
-    .expect_err("0500 session dir without session.lock must fail closed");
-    assert!(matches!(
-        err,
-        CleanError::Io { ref source, .. } if source.kind() == io::ErrorKind::PermissionDenied
-    ));
-    assert!(ro_session.is_dir());
-    assert_eq!(fs::read(&keep)?, b"still-here");
+        let err = clean_project(
+            &ro_session_proj,
+            CleanOptions {
+                sessions: true,
+                ..CleanOptions::default()
+            },
+        )
+        .expect_err("0500 session dir without session.lock must fail closed");
+        assert!(matches!(
+            err,
+            CleanError::Io { ref source, .. } if source.kind() == io::ErrorKind::PermissionDenied
+        ));
+        assert!(ro_session.is_dir());
+        assert_eq!(fs::read(&keep)?, b"still-here");
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_journal_open_and_clean_project_tolerates_races_and_cleans_siblings() -> TestResult {
+    let dir = tempdir()?;
+    let root = dir.path().to_path_buf();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_worker = Arc::clone(&stop);
+    let worker_root = root.clone();
+
+    let opener = thread::spawn(move || {
+        while !stop_worker.load(Ordering::Acquire) {
+            if let Ok(layout) = SessionLayout::prepare(&worker_root, "sess_raced") {
+                let _ = Journal::open(&layout);
+            }
+        }
+    });
+
+    for i in 0..25 {
+        let sibling = format!("sess_idle_{i}");
+        let _ = SessionLayout::prepare(&root, &sibling)?;
+        let report = clean_project(
+            &root,
+            CleanOptions {
+                sessions: true,
+                ..CleanOptions::default()
+            },
+        )?;
+        assert!(
+            report.removed_sessions.contains(&sibling),
+            "iteration {i}: idle sibling {sibling} should be removed despite concurrent opener, got {report:?}"
+        );
+    }
+
+    stop.store(true, Ordering::Release);
+    opener.join().expect("opener thread joined");
     Ok(())
 }
 

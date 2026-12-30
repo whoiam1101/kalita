@@ -13,12 +13,13 @@ use fs_ops::{
 };
 use kalita_core::sanitize::sanitize_single_line;
 use rustix::{
-    fd::{AsFd, BorrowedFd},
+    fd::{AsFd, BorrowedFd, OwnedFd},
     fs::{AtFlags, FileType, unlinkat},
     io::{Errno, retry_on_intr},
 };
 use std::{
     error::Error,
+    ffi::CStr,
     fmt, io,
     path::{Path, PathBuf},
 };
@@ -241,14 +242,14 @@ fn clean_sessions(
         let lock_path = child_path.join(LOCK_FILE);
         unlink_ignoring_noent(entry_fd.as_fd(), LOCK_FILE, AtFlags::empty(), &lock_path)?;
         drop(entry_fd);
-        unlink_ignoring_noent(
+        finish_session_removal(
             sessions_fd.as_fd(),
             name.as_c_str(),
-            AtFlags::REMOVEDIR,
             &child_path,
+            display_name,
+            lock.fd,
+            report,
         )?;
-        drop(lock.fd);
-        report.removed_sessions.push(display_name);
     }
 
     drop(sessions_fd);
@@ -263,6 +264,32 @@ fn clean_sessions(
     Ok(())
 }
 
+/// Remove the emptied session directory while keeping `lock_fd` alive until the
+/// `REMOVEDIR` completes; tolerate `ENOTEMPTY`/`EEXIST` if a concurrent opener
+/// recreated `session.lock` in the post-unlink window.
+fn finish_session_removal(
+    sessions_fd: BorrowedFd<'_>,
+    name: &CStr,
+    child_path: &Path,
+    display_name: String,
+    lock_fd: OwnedFd,
+    report: &mut CleanReport,
+) -> Result<(), CleanError> {
+    let res = retry_on_intr(|| unlinkat(sessions_fd, name, AtFlags::REMOVEDIR));
+    drop(lock_fd);
+    match res {
+        Ok(()) | Err(Errno::NOENT) => {
+            report.removed_sessions.push(display_name);
+            Ok(())
+        }
+        Err(Errno::NOTEMPTY | Errno::EXIST) => {
+            report.skipped_active_sessions.push(display_name);
+            Ok(())
+        }
+        Err(err) => Err(io_err(child_path, err)),
+    }
+}
+
 fn cleanup_created_lock(session_fd: BorrowedFd<'_>, created: bool) {
     if created {
         let _ = retry_on_intr(|| unlinkat(session_fd, LOCK_FILE, AtFlags::empty()));
@@ -271,4 +298,53 @@ fn cleanup_created_lock(session_fd: BorrowedFd<'_>, created: bool) {
 
 fn sanitize_path(path: &Path) -> String {
     sanitize_single_line(&path.to_string_lossy())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustix::fs::{Mode, OFlags, openat};
+    use std::fs;
+    use tempfile::tempdir;
+
+    #[test]
+    fn finish_session_removal_treats_non_empty_dir_as_skipped_active_session()
+    -> Result<(), Box<dyn Error>> {
+        let dir = tempdir()?;
+        let sessions_path = dir.path().join(".kalita/sessions");
+        let raced_path = sessions_path.join("s_raced");
+        fs::create_dir_all(&raced_path)?;
+        let recreated_lock = raced_path.join("session.lock");
+        fs::write(&recreated_lock, b"recreated-by-concurrent-open")?;
+
+        let sessions_fd = open_root_dir(&sessions_path)?;
+        let dummy_lock_fd = openat(
+            sessions_fd.as_fd(),
+            "s_raced/session.lock",
+            OFlags::RDONLY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+
+        let mut report = CleanReport::default();
+        finish_session_removal(
+            sessions_fd.as_fd(),
+            c"s_raced",
+            &raced_path,
+            "s_raced".to_owned(),
+            dummy_lock_fd,
+            &mut report,
+        )?;
+
+        assert_eq!(
+            report,
+            CleanReport {
+                removed_cache: false,
+                removed_sessions: Vec::new(),
+                skipped_active_sessions: vec!["s_raced".to_owned()],
+            }
+        );
+        assert!(raced_path.is_dir());
+        assert_eq!(fs::read(&recreated_lock)?, b"recreated-by-concurrent-open");
+        Ok(())
+    }
 }
