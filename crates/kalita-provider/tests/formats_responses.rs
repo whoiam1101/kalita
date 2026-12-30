@@ -273,6 +273,56 @@ fn handles_incomplete_and_refusal_variants() {
 }
 
 #[test]
+fn incomplete_mid_message_materializes_streamed_text_and_refusal_into_items() {
+    let fmt = ResponsesFormat;
+
+    // Completed reasoning at index 0 + incomplete message at index 1 (no output_item.done).
+    let mut dec = fmt.decoder();
+    for ev in [
+        r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_0","type":"reasoning","encrypted_content":"enc_0"}}"#,
+        r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}"#,
+        r#"{"type":"response.output_text.delta","output_index":1,"delta":"Partial "}"#,
+        r#"{"type":"response.output_text.delta","output_index":1,"delta":"answer"}"#,
+        r#"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#,
+    ] {
+        dec.event(None, ev).unwrap();
+    }
+    let reply = dec.finish().unwrap();
+    assert_eq!(reply.finish, Finish::Truncated);
+    assert_eq!(reply.text, "Partial answer");
+    assert_eq!(reply.items.len(), 2);
+    assert_eq!(reply.items[0]["type"], "reasoning");
+    assert_eq!(reply.items[0]["encrypted_content"], "enc_0");
+    assert_eq!(reply.items[1]["type"], "message");
+    assert_eq!(
+        reply.items[1]["content"],
+        json!([{ "type": "output_text", "text": "Partial answer" }])
+    );
+
+    // Refusal delta on an unfinished message is materialized into content as a refusal part.
+    let mut dec_ref = fmt.decoder();
+    for ev in [
+        r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_0","type":"reasoning","encrypted_content":"enc_0"}}"#,
+        r#"{"type":"response.output_item.added","output_index":1,"item":{"id":"msg_ref","type":"message","role":"assistant","content":[]}}"#,
+        r#"{"type":"response.refusal.delta","output_index":1,"delta":"Cannot "}"#,
+        r#"{"type":"response.refusal.delta","output_index":1,"delta":"comply"}"#,
+        r#"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"content_filter"}}}"#,
+    ] {
+        dec_ref.event(None, ev).unwrap();
+    }
+    let ref_reply = dec_ref.finish().unwrap();
+    assert_eq!(
+        ref_reply.finish,
+        Finish::Refused("Cannot comply".to_owned())
+    );
+    assert_eq!(ref_reply.items.len(), 2);
+    assert_eq!(
+        ref_reply.items[1]["content"],
+        json!([{ "type": "refusal", "refusal": "Cannot comply" }])
+    );
+}
+
+#[test]
 fn handles_invalid_args_failed_top_level_error_eof_and_http_errors() {
     let fmt = ResponsesFormat;
 

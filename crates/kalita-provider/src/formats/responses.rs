@@ -128,6 +128,8 @@ struct ResponsesDecoder {
     added_items: BTreeMap<u64, Json>,
     done_items: BTreeMap<u64, Json>,
     fn_arg_deltas: BTreeMap<u64, String>,
+    text_deltas: BTreeMap<u64, String>,
+    refusal_deltas: BTreeMap<u64, String>,
     streamed_text: String,
     streamed_refusal: String,
     completed: bool,
@@ -188,17 +190,42 @@ impl ResponsesDecoder {
             .added_items
             .into_iter()
             .map(|(idx, mut item)| {
-                if item.get("type").and_then(Json::as_str) == Some("function_call")
-                    && let Some(args) = self.fn_arg_deltas.remove(&idx)
-                    && let Some(obj) = item.as_object_mut()
-                {
-                    let mut combined = obj
-                        .get("arguments")
-                        .and_then(Json::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    combined.push_str(&args);
-                    obj.insert("arguments".to_owned(), Json::String(combined));
+                match item.get("type").and_then(Json::as_str) {
+                    Some("function_call") => {
+                        if let Some(args) = self.fn_arg_deltas.remove(&idx)
+                            && let Some(obj) = item.as_object_mut()
+                        {
+                            let mut combined = obj
+                                .get("arguments")
+                                .and_then(Json::as_str)
+                                .unwrap_or("")
+                                .to_owned();
+                            combined.push_str(&args);
+                            obj.insert("arguments".to_owned(), Json::String(combined));
+                        }
+                    }
+                    Some("message") => {
+                        let text = self.text_deltas.remove(&idx).filter(|s| !s.is_empty());
+                        let refusal = self.refusal_deltas.remove(&idx).filter(|s| !s.is_empty());
+                        if let Some(obj) = item.as_object_mut()
+                            && obj
+                                .get("content")
+                                .and_then(Json::as_array)
+                                .is_none_or(Vec::is_empty)
+                        {
+                            let mut parts = Vec::new();
+                            if let Some(t) = text {
+                                parts.push(json!({ "type": "output_text", "text": t }));
+                            }
+                            if let Some(r) = refusal {
+                                parts.push(json!({ "type": "refusal", "refusal": r }));
+                            }
+                            if !parts.is_empty() {
+                                obj.insert("content".to_owned(), Json::Array(parts));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
                 (idx, item)
             })
@@ -240,6 +267,9 @@ impl Decoder for ResponsesDecoder {
                 let Some(delta) = v.get("delta").and_then(Json::as_str) else {
                     return Ok(None);
                 };
+                if let Some(idx) = v.get("output_index").and_then(Json::as_u64) {
+                    self.text_deltas.entry(idx).or_default().push_str(delta);
+                }
                 self.streamed_text.push_str(delta);
                 Ok((!delta.is_empty()).then(|| delta.to_owned()))
             }
@@ -253,6 +283,9 @@ impl Decoder for ResponsesDecoder {
             }
             Some("response.refusal.delta") => {
                 if let Some(delta) = v.get("delta").and_then(Json::as_str) {
+                    if let Some(idx) = v.get("output_index").and_then(Json::as_u64) {
+                        self.refusal_deltas.entry(idx).or_default().push_str(delta);
+                    }
                     self.streamed_refusal.push_str(delta);
                 }
                 Ok(None)
