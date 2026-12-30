@@ -66,12 +66,6 @@ jobs:
             exit 1
           fi
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-          # Disable cache restore/save on release tags to prevent cache-poisoning.
-          lookup-only: true
-
       - name: Build release binary
         env:
           TARGET: ${{ matrix.target }}
