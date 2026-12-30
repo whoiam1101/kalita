@@ -126,6 +126,37 @@ impl SessionLayout {
         &self.out_dir
     }
 
+    #[must_use]
+    pub fn journal_path(&self) -> PathBuf {
+        self.session_dir.join("journal.jsonl")
+    }
+
+    #[must_use]
+    pub fn lock_path(&self) -> PathBuf {
+        self.session_dir.join("session.lock")
+    }
+
+    #[must_use]
+    pub fn transcript_path(&self) -> PathBuf {
+        self.work_dir.join("transcript.json")
+    }
+
+    /// Create or open `sessions/<id>/` component-wise with `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`
+    /// and `0700` permission enforcement.
+    pub(crate) fn open_session_dir(&self) -> io::Result<OwnedFd> {
+        let root_fd = open_project_root(&self.project_root)?;
+        let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), ".kalita")?;
+        let sessions_dir_fd = ensure_child_dir_0700(kalita_fd.as_fd(), "sessions")?;
+        ensure_child_dir_0700(sessions_dir_fd.as_fd(), &self.session_id)
+    }
+
+    /// Create or open `sessions/<id>/work/` component-wise with
+    /// `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC` and `0700` permission enforcement.
+    pub(crate) fn open_work_dir(&self) -> io::Result<OwnedFd> {
+        let session_fd = self.open_session_dir()?;
+        ensure_child_dir_0700(session_fd.as_fd(), "work")
+    }
+
     /// Create a brand-new output file inside `work/out/` with `0600` permissions,
     /// refusing symlinks along every session component and failing if the file exists.
     ///
@@ -134,11 +165,7 @@ impl SessionLayout {
     pub fn create_out_file(&self, rel_path: &str) -> io::Result<File> {
         let file_name = validate_out_file_name(rel_path)?;
 
-        let root_fd = open_project_root(&self.project_root)?;
-        let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), ".kalita")?;
-        let sessions_dir_fd = ensure_child_dir_0700(kalita_fd.as_fd(), "sessions")?;
-        let leaf_fd = ensure_child_dir_0700(sessions_dir_fd.as_fd(), &self.session_id)?;
-        let work_fd = ensure_child_dir_0700(leaf_fd.as_fd(), "work")?;
+        let work_fd = self.open_work_dir()?;
         let out_fd = ensure_child_dir_0700(work_fd.as_fd(), "out")?;
 
         let mode_0600 = Mode::from_raw_mode(0o600);

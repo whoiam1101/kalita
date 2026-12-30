@@ -10,6 +10,14 @@ details = [
   "Scope deny.toml targets to Linux and macOS (x86_64/aarch64) and enable allow-wildcard-paths for private workspace path dependencies.",
 ]
 
+[[feat]]
+scope = "host"
+summary = "Add journal.jsonl WAL and symlink-safe transcript.json mirror in kalita-host"
+details = [
+  "Implement append-only sessions/<id>/journal.jsonl with exclusive non-blocking flock on session.lock, single-buffer atomic batch writes with raw-byte chained SHA-256 checksums, bounded 64 MiB line reads, torn trailing-line truncation, and exact 1-based line corruption errors.",
+  "Implement work/transcript.json atomic renameat writes and O_NOFOLLOW regular-file reads enforcing byte size and iterative O(1)-stack JSON depth caps, factual rejection reasons, and auto-mode blocking of forged user, system, and developer role edits.",
+]
+
 [[refactor]]
 scope = "core"
 summary = "Remove Event::Sandbox from kalita-core under external-isolation model"

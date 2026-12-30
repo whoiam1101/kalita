@@ -16,6 +16,7 @@ serde = { version = "1", features = ["derive"] }
 # preserve_order: messages go back to the provider in their own spelling, so its cache works.
 # float_roundtrip: a number read from the journal is exactly the number that was written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
 tempfile = "3"
 
 [workspace.lints.rust]
