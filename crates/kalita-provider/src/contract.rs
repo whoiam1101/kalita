@@ -2,8 +2,8 @@
  * Provider format contracts (`Format`, `Decoder`, `Endpoint`, `Http`, `Failure`)
  * and token cost calculation shared across all API adapters.
  */
-use kalita_core::{Fault, Json, Price, Reply, Usage, Wire, ports::Request};
-use std::{fmt, sync::Arc};
+use kalita_core::{Call, Fault, Json, Price, Reply, RunStatus, Usage, Wire, ports::Request};
+use std::{fmt, ops::Deref, sync::Arc};
 use url::Url;
 
 /// Serialized HTTP request components returned by a [`Format`] implementation.
@@ -56,6 +56,12 @@ pub trait Decoder: Send {
 
 /// Wire and HTTP/SSE protocol adapter for one model API family.
 pub trait Format: Wire + Send + Sync {
+    /// Canonical short name of this format (`"anthropic"`, `"responses"`, or `"chat"`).
+    fn name(&self) -> &'static str;
+
+    /// Format a user or harness text message in native wire JSON.
+    fn user(&self, text: &str) -> Json;
+
     /// Build the relative path, headers, and JSON body for one model request.
     fn http(&self, endpoint: &Endpoint, key: Option<&str>, request: &Request<'_>) -> Http;
 
@@ -65,9 +71,61 @@ pub trait Format: Wire + Send + Sync {
     /// Classify a non-2xx HTTP response status and bounded body as retryable or fatal.
     fn failure(&self, status: u16, body: &str) -> Failure;
 
-    /// Produce the cross-format JSON subset understood across API families by stripping
-    /// provider- or account-specific items (such as signed reasoning blocks).
+    /// Convert `context` (in any supported API format) into `self`'s native wire
+    /// format while stripping provider- or account-specific artifacts (such as signed
+    /// reasoning blocks, cache markers, and provider-internal item IDs).
     fn portable(&self, context: &[Json]) -> Vec<Json>;
+}
+
+/// Cloneable wrapper around [`Arc<dyn Format>`] implementing [`Wire`] so callers
+/// (such as the `kalita` binary) can pass a shared dynamic format directly to `Host`.
+///
+/// Rust's orphan rules forbid implementing foreign `Wire` directly for `Arc<dyn Format>`.
+#[derive(Clone)]
+pub struct FormatWire(pub Arc<dyn Format>);
+
+impl FormatWire {
+    /// Wrap a shared [`Format`] handle as a [`Wire`] implementation.
+    #[must_use]
+    pub fn new(format: Arc<dyn Format>) -> Self {
+        Self(format)
+    }
+
+    /// Borrow the underlying [`Arc<dyn Format>`].
+    #[must_use]
+    pub fn inner(&self) -> &Arc<dyn Format> {
+        &self.0
+    }
+}
+
+impl From<Arc<dyn Format>> for FormatWire {
+    fn from(format: Arc<dyn Format>) -> Self {
+        Self(format)
+    }
+}
+
+impl Deref for FormatWire {
+    type Target = dyn Format;
+
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl fmt::Debug for FormatWire {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FormatWire").field(&self.0.name()).finish()
+    }
+}
+
+impl Wire for FormatWire {
+    fn result(&self, call: &Call, status: RunStatus, text: &str) -> Json {
+        self.0.result(call, status, text)
+    }
+
+    fn note(&self, text: &str) -> Json {
+        self.0.note(text)
+    }
 }
 
 /// Runtime provider endpoint configuration consumed by [`crate::Transport`] and [`Format`].

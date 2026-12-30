@@ -87,6 +87,14 @@ impl Decoder for MockDecoder {
 }
 
 impl Format for MockFormat {
+    fn name(&self) -> &'static str {
+        "mock"
+    }
+
+    fn user(&self, text: &str) -> Json {
+        json!({ "role": "user", "content": text })
+    }
+
     fn http(&self, endpoint: &Endpoint, key: Option<&str>, request: &Request<'_>) -> Http {
         let mut headers = Vec::new();
         if let Some(k) = key {

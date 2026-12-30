@@ -39,6 +39,14 @@ impl Decoder for DummyDecoder {
 }
 
 impl Format for DummyFormat {
+    fn name(&self) -> &'static str {
+        "dummy"
+    }
+
+    fn user(&self, text: &str) -> Json {
+        json!({ "role": "user", "content": text })
+    }
+
     fn http(&self, _endpoint: &Endpoint, _key: Option<&str>, _request: &Request<'_>) -> Http {
         Http {
             path: "/messages".to_owned(),
