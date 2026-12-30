@@ -72,6 +72,7 @@ Run `just` to see all commands from the [`justfile`](justfile).
 - [Architecture](docs/architecture.html) (in Russian; clone the repository and run `just docs`, or
   `open docs/architecture.html` on macOS)
 - [Project graph memory](docs/memory.md)
+- [Terminal interface](docs/tui.md) ([interactive preview](docs/tui-preview.html))
 - [Self-managing agent teams](docs/team.md)
 - [Roadmap](ROADMAP.md)
 - [Changelog](changelog/README.md)

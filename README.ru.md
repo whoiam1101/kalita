@@ -71,6 +71,7 @@ just check
 - [Архитектура](docs/architecture.html) (чтобы посмотреть, скачайте репозиторий и выполните `just docs`, или
   `open docs/architecture.html` на macOS)
 - [Графовая память проекта](docs/memory.ru.md)
+- [Терминальный интерфейс](docs/tui.ru.md) ([интерактивное превью](docs/tui-preview.html))
 - [Самоуправляемые команды агентов](docs/team.ru.md)
 - [План развития](ROADMAP.ru.md)
 - [Журнал изменений](changelog/README.md) (на английском)

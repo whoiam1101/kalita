@@ -28,3 +28,11 @@ details = [
   "Refine SMAT and host specs for portable Linux/macOS Unix-socket peer credentials and PGID verification, unguessable per-peer socket dirs within the 104-byte sun_path limit, $KALITA_WORK, kalita-tui UiEvent ownership, and standard disciplined git worktree subprocesses with defensive CLI flags.",
   "Update README.md, README.ru.md, CONTRIBUTING.md, changelog/README.md, justfile, and .agents/skills/dev-workflow/references/review-axes.md for Linux/macOS support, isolated-machine positioning, and the revised Security and Isolation review rubric.",
 ]
+
+[[docs]]
+scope = "tui"
+summary = "Add terminal interface specification and interactive HTML preview"
+details = [
+  "Add docs/tui.md, docs/tui.ru.md, and docs/tui-preview.html covering the kalita-tui stack (ratatui, crossterm, rustix, pulldown-cmark), staged UiEvent/UiAction contracts, true 0 FPS idle loop, stateful kalita_core::sanitize ECMA-48/BiDi filtering, non-stealing manual approval queue with WYSIWYG escaping, changed-files diff inspector, 1 -> N -> 1 team monitoring, headless CLI exit codes, and three-tier test matrix.",
+  "Link docs/tui*.md and docs/tui-preview.html from README.md, README.ru.md, ROADMAP.md, and ROADMAP.ru.md, adding the v0.8.0 changed-files diff inspector bullet.",
+]

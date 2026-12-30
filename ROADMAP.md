@@ -113,7 +113,8 @@ Add persistent project-scoped graph memory outside `kalita-core` (design in [doc
 
 ## v0.7.0: Minimal TUI foundation
 
-Build `kalita-tui` around one borderless stream in Alternate Screen.
+Build `kalita-tui` around one borderless stream in Alternate Screen (full specification in [docs/tui.md](docs/tui.md),
+interactive preview in [docs/tui-preview.html](docs/tui-preview.html)).
 
 - [ ] Use Alternate Screen with a borderless primary stream, DEC 2026 synchronized output, keyboard scroll, and
   `OSC 52` copy.
@@ -136,6 +137,8 @@ Give operators direct control over commands, memory, and budgets without adding 
 - [ ] Prevent `manual` prompts from stealing typing focus when the input box has text, displaying the full
   ANSI-sanitized command before confirmation.
 - [ ] Render bounded, readable `transcript.json` item diffs in the UI to catch prompt injection in model memory.
+- [ ] Inspect changed files and unified diffs (`Alt+D` / `F3`) collected via defensive scrubbed host `git` calls
+  (excluding `.kalita/` and `.gitignore`, with component-wise `O_NOFOLLOW` on untracked files).
 - [ ] View saved `work/out/` files and switch or resume sessions through a compact palette.
 - [ ] Trigger structured `Input::Edit` actions (turn rewind, output unload, or `$EDITOR` handoff with scrubbed
   `key_env`) and adjust turn caps, dollar limits, and timeouts from UI and CLI.
