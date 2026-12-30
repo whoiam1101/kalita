@@ -56,20 +56,20 @@ Finish durable storage and execution orchestration in `kalita-host`.
   moved project roots via `Record::Open`, and emit `Event::Problem` on unexpected cache misses (`State.missed`).
 - [x] Stress-test the host loop with a fake model under random `kill -9`.
 
-## v0.4.0: Config trust and API transport (next)
+## v0.4.0: Config trust and API transport (done)
 
 Establish config trust boundaries in `kalita-host` and build the shared HTTP/SSE transport in `kalita-provider`.
 
-- [ ] Split user config (`~/.config/kalita/`: endpoints, `key_env`, default `auto`/`manual` mode, approval rules, and
+- [x] Split user config (`~/.config/kalita/`: endpoints, `key_env`, default `auto`/`manual` mode, approval rules, and
   caps) from project `.kalita/config.toml` (endpoint name, lower limits, `auto` to `manual`; block key redirection,
   silent local-to-remote endpoint switches, raising caps, and enabling `auto`).
-- [ ] Store repo trust outside the repository (`$XDG_STATE_HOME/kalita/`), confirm unfamiliar `.kalita/` directories
+- [x] Store repo trust outside the repository (`$XDG_STATE_HOME/kalita/`), confirm unfamiliar `.kalita/` directories
   (`config.toml`, `memory/`, `sessions/`, `teams/`) without auto-resuming foreign sessions or dotfiles — failing closed
   in non-TTY headless/CI runs — and create `.kalita/.gitignore` (`*`).
-- [ ] Define `Format`, `Decoder`, `Endpoint`, and `Failure` traits in `kalita-provider` and build the shared HTTP/SSE
+- [x] Define `Format`, `Decoder`, `Endpoint`, and `Failure` traits in `kalita-provider` and build the shared HTTP/SSE
   `Model` transport with streaming, retries (`Live::Reset`), 200 ms cancellation, and pre-flight context window checks.
 
-## v0.5.0: API formats, manual gate, and headless CLI
+## v0.5.0: API formats, manual gate, and headless CLI (next)
 
 Connect all three API families, add base `manual` enforcement, and ship the `kalita` CLI without TUI.
 

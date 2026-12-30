@@ -60,6 +60,20 @@ details = [
   "Enforce MAX_JOURNAL_LINE_BYTES symmetrically in Journal::append before writing, drop unused direct serde dependency in kalita-host, and add uncoordinated random-timing SIGKILL stress tests.",
 ]
 
+[[fix]]
+scope = "host"
+summary = "Align resolved endpoint window, header checks, and Debug redaction with provider"
+details = [
+  "Propagate tightened limits.window to ResolvedConfig::endpoint().window, reject transport-managed and case-duplicate endpoint headers at load time, and redact EndpointConfig URLs and header values in Debug output.",
+]
+
+[[fix]]
+scope = "provider"
+summary = "Align provider URL/header hygiene with host and sanitize decoder usage cost"
+details = [
+  "Enforce strict base_url validation and ASCII-only header values in kalita-provider, sanitize invalid decoder-supplied usage costs before compute_cost fallback, reap idle pool sockets with TokioTimer, and preserve mid-stream error chains.",
+]
+
 [[refactor]]
 scope = "core"
 summary = "Remove Event::Sandbox from kalita-core under external-isolation model"
