@@ -159,10 +159,10 @@ details = [
 
 [[ci]]
 scope = "ci"
-summary = "Publish GitHub Release notes from annotated git tags"
+summary = "Generate deterministic typed GitHub Release notes from git history"
 details = [
-  "Switch gh release create in .github/workflows/release.yml from --generate-notes to --notes-from-tag so curated tag annotations populate GitHub Release bodies verbatim.",
-  "Add .agents/skills/dev-workflow/references/release-notes.md and require release-note review at the Publish gate in dev-workflow.",
+  "Add stdlib scripts/release_notes.py (and scripts/test_release_notes.py) plus `just release-notes` to render typed release notes grouped in canonical changelog section order with commit links, newly added breaking entries, pinned install command, and compare links.",
+  "Run scripts/release_notes.py inside .github/workflows/release.yml (--notes-file) and document the release-notes protocol in CONTRIBUTING.md and .agents/skills/dev-workflow/references/release-notes.md.",
 ]
 
 [[chore]]

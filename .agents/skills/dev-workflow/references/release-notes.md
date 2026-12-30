@@ -1,62 +1,31 @@
-# Release Notes Contract
+# Release Notes Protocol
 
-Annotated git tag messages are the single source of truth for GitHub Release descriptions
-(`.github/workflows/release.yml` publishes with `gh release create --notes-from-tag --verify-tag`).
-Present the full drafted notes at the Step 6 Publish gate before creating or pushing the tag.
+Release notes are generated deterministically from git history, `ROADMAP.md`, and `changelog/` by
+[scripts/release_notes.py](../../../../scripts/release_notes.py). Never hand-write prose summaries for
+GitHub Releases.
 
-## Structure
+## Canonical Layout
 
-Write in English (matching `ROADMAP.md` and `changelog/`). Omit empty sections. Do not repeat the
-`vX.Y.Z` title heading because GitHub displays `--title "$TAG"` above the body.
+1. **One-line summary**: milestone title from `ROADMAP.md` (`## vX.Y.Z: <title>`) with status
+   suffix stripped; falls back to the annotated tag subject for patch releases.
+2. **`### breaking`** (optional): newly added `breaking = true` entries from `changelog/*.toml`
+   in `<prev>..<tag>`, formatted `- **<scope>**: <summary>`.
+3. **Typed commit sections** in canonical [changelog/README.md](../../../../changelog/README.md)
+   order (`security`, `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `chore`, plus
+   `other` for non-conforming subjects). Omit empty sections and exclude the release bump commit
+   (`chore(repo): release vX.Y.Z`). Each bullet uses the exact format:
+   `- **<scope>**: <commit summary> ([<short-sha>](https://github.com/<repo>/commit/<full-sha>))`
+   with optional `(#<issue>)` footer references.
+4. **`### Install`**: HTTPS-only `curl` command pinned to `vX.Y.Z` (`install.sh --version vX.Y.Z`)
+   and the list of prebuilt Linux/macOS targets with `SHA256SUMS`.
+5. **`### Links`**: pinned `ROADMAP.md`, touched `changelog/YYYY-MM-DD.toml` file(s), and
+   `Full changelog: https://github.com/<repo>/compare/<prev>...<tag>`.
 
-````markdown
-<One direct factual sentence naming what this release ships.>
+## Usage
 
-### Breaking changes
-
-- <Concrete change, affected symbol or file, and migration action.>
-
-### Highlights
-
-- **<Area>**: <what changed, naming exact crates, flags, commands, or exit codes>
-  ([`path/to/file`](https://github.com/whoiam1101/kalita/blob/vX.Y.Z/path/to/file)).
-
-### Security
-
-- <Concrete guardrail, boundary, or threat closed.>
-
-### Fixed
-
-- <Concrete bug fixed, with short commit hash if notable.>
-
-### Install
-
-```sh
-curl --proto '=https' --tlsv1.2 -fsSL \
-  https://raw.githubusercontent.com/whoiam1101/kalita/vX.Y.Z/install.sh \
-  | sh -s -- --version vX.Y.Z
-```
-
-Prebuilt tarballs for Linux (`x86_64`, `aarch64`) and macOS (`x86_64`, `aarch64`) ship with
-`SHA256SUMS` below.
-
-### Links
-
-- [Roadmap](https://github.com/whoiam1101/kalita/blob/vX.Y.Z/ROADMAP.md)
-- [Changelog](https://github.com/whoiam1101/kalita/blob/vX.Y.Z/changelog/YYYY-MM-DD.toml)
-- Full changelog: https://github.com/whoiam1101/kalita/compare/vPREV...vX.Y.Z
-````
-
-## Writing Rules (Zero AI Slop)
-
-- **Facts first, zero hype**: open with what shipped. Skip throat-clearing ("We are excited to
-  announce", "This release brings"), marketing adjectives ("powerful", "seamless", "robust",
-  "comprehensive"), and filler adverbs.
-- **Concrete identifiers and links**: cite exact crate names, CLI flags, config keys, exit codes,
-  and pinned `blob/vX.Y.Z/...` links.
-- **Plain structure**: use active voice and direct sentences. Skip em dashes, "not X, it's Y"
-  contrasts, and punchy closing slogans.
-- **Pin install URLs to the tag**: reference `raw.githubusercontent.com/.../vX.Y.Z/install.sh` and
-  pass `--version vX.Y.Z` so the snippet matches the release being read.
-- **Keep it scannable**: target 150-300 words total; link to `changelog/YYYY-MM-DD.toml` and the
-  compare URL for exhaustive commit detail.
+- Preview locally before tagging: `just release-notes vX.Y.Z --target HEAD`
+- Published automatically by
+  [.github/workflows/release.yml](../../../../.github/workflows/release.yml) via
+  `gh release create --notes-file dist/RELEASE_NOTES.md`.
+- Keep commit subjects factual and readable per [CONTRIBUTING.md](../../../../CONTRIBUTING.md) because
+  they appear verbatim in release notes.

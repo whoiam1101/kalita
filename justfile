@@ -37,3 +37,7 @@ hooks:
 [doc("Open the architecture in a browser")]
 docs:
     {{ if os() == "macos" { "open" } else { "xdg-open" } }} docs/architecture.html
+
+[doc("Generate deterministic release notes for a tag")]
+release-notes tag *args:
+    python3 -B scripts/release_notes.py --tag {{ tag }} {{ args }}

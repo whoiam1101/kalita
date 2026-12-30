@@ -63,6 +63,12 @@ Refs #<issue>
 Record notable changes in [`changelog/`](changelog/README.md) as dated TOML files (`YYYY-MM-DD.toml`). The
 `changelog-schema` hook validates the schema on commit and in CI.
 
+## Release notes
+
+GitHub Release descriptions are generated deterministically by [`scripts/release_notes.py`](scripts/release_notes.py)
+(`just release-notes vX.Y.Z`) from typed commit subjects, `breaking = true` changelog entries, and `ROADMAP.md`
+headings. Keep commit subjects concise and factual because they appear verbatim in releases.
+
 ## Versioning
 
 Kalita uses Semantic Versioning (`vX.Y.Z`, matching `workspace.package.version` in [`Cargo.toml`](Cargo.toml) without

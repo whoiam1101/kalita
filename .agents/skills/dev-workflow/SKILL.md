@@ -158,20 +158,20 @@ escalation).
      [README.ru.md](../../../README.ru.md);
    - verify `vX.Y.Z` matches `workspace.package.version` and does not already exist locally or on
      the target remote;
-   - draft the annotated tag release notes per
+   - preview the deterministic release notes with `just release-notes vX.Y.Z --target HEAD` per
      [references/release-notes.md](references/release-notes.md).
 4. Whenever closeout or release edits exist, run a final `just check`, stage explicit paths, and
    create the closeout/release commit.
 5. **Publish gate**: present the current branch, target remote/ref, clean `git status --short`,
    commit list against upstream (`@{u}..HEAD` or target ref), `just check` result, any proposed
-   tag (`vX.Y.Z`), and the full drafted release notes to the user and wait for approval.
+   tag (`vX.Y.Z`), and the generated release notes preview to the user and wait for approval.
 6. After approval:
    - push commits explicitly to the approved remote and branch (`git push <remote> <branch>`);
-   - if cutting a release, create an annotated tag with the approved release notes
-     (`git tag -a vX.Y.Z -F <notes-file>`) so
-     [.github/workflows/release.yml](../../../.github/workflows/release.yml) publishes them via
-     `--notes-from-tag`, then push the tag (`git push <remote> vX.Y.Z`). If the commit push
-     succeeds and the tag push fails, retry only the tag push.
+   - if cutting a release, create an annotated tag (`git tag -a vX.Y.Z -m "vX.Y.Z: <title>"`) and
+     push it (`git push <remote> vX.Y.Z`);
+     [.github/workflows/release.yml](../../../.github/workflows/release.yml) runs
+     `scripts/release_notes.py` to publish the release body. If the commit push succeeds and the
+     tag push fails, retry only the tag push.
 
 **Done when**: working tree is clean, `just check` passed on `HEAD`, and all approved commits and
 tags are pushed.
