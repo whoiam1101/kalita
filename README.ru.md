@@ -21,7 +21,7 @@
 <!-- markdownlint-enable MD033 MD041 -->
 
 Экономный и надёжный агент для кода в терминале, написан на Rust. Проект в начале пути: готовы ядро, движок
-выполнения хоста, границы доверия конфигов и общий транспорт HTTP/SSE.
+выполнения хоста, все три формата API, шлюз подтверждения `manual` и headless CLI `kalita`.
 
 > **По мотивам [Freehand](https://arxiv.org/abs/2612.02442) и [SMAT](https://arxiv.org/abs/2612.34628):** один `bash`,
 > своя память и счётчик вместо десятков инструментов и жёстких воркфлоу, а также
@@ -40,19 +40,20 @@
 
 | Крейт | Что делает | Состояние |
 |---|---|---|
-| [`kalita-core`](crates/kalita-core) | Автомат, формат журнала, правило выгрузки, контракты | готов |
-| [`kalita-host`](crates/kalita-host) | Журнал на диске, запуск команд, доверие конфигов, брокер, основной цикл | в работе (цикл хоста и доверие конфигов `v0.4.0` готовы) |
-| [`kalita-provider`](crates/kalita-provider) | Форматы API и транспорт | в работе (контракты и транспорт HTTP/SSE `v0.4.0` готовы) |
+| [`kalita-core`](crates/kalita-core) | Автомат, формат журнала, правило выгрузки, санитайзер, контракты | готов |
+| [`kalita-host`](crates/kalita-host) | Журнал на диске, запуск команд, доверие конфигов, `manual`, `clean`, основной цикл | в работе (`manual`-шлюз и `clean` `v0.5.0` готовы) |
+| [`kalita-provider`](crates/kalita-provider) | Форматы Anthropic, Responses, Chat, `portable()` и транспорт HTTP/SSE | готов |
 | `kalita-memory` | Графовая память проекта, поиск и визуализация в терминале | в планах |
 | `kalita-team` | Чистая свёртка самоуправляемой команды и доски (`v2.0.0`) | в планах |
 | `kalita-tui` | Интерфейс | в планах |
-| `kalita` | Бинарник | в планах |
+| [`kalita`](crates/kalita) | Бинарник | в работе (headless CLI и `kalita clean` `v0.5.0` готовы) |
 
 Внутри ядра:
 
 - [`machine.rs`](crates/kalita-core/src/machine.rs): автомат
 - [`record.rs`](crates/kalita-core/src/record.rs): формат журнала
 - [`plan.rs`](crates/kalita-core/src/plan.rs): когда и что выгружать из контекста
+- [`sanitize.rs`](crates/kalita-core/src/sanitize.rs): потоковый ECMA-48/BiDi санитайзер и WYSIWYG-экранирование
 - [`ports.rs`](crates/kalita-core/src/ports.rs): контракты для остальных крейтов
 
 ## Разработка
@@ -91,5 +92,5 @@ just check
 [lic-badge]: https://img.shields.io/badge/license-Apache--2.0-4fb3e8?style=flat-square
 [rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
 [safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
-[ver-badge]: https://img.shields.io/badge/version-0.4.0-14405f?style=flat-square
+[ver-badge]: https://img.shields.io/badge/version-0.5.0-14405f?style=flat-square
 [os-badge]: https://img.shields.io/badge/platform-Linux_%7C_macOS-28415a?style=flat-square

@@ -21,7 +21,7 @@ English | [Русский](README.ru.md)
 <!-- markdownlint-enable MD033 MD041 -->
 
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: the core, host execution
-engine, config trust boundaries, and shared HTTP/SSE provider transport are ready.
+engine, all three API formats, `manual` approval gate, and headless `kalita` CLI are ready.
 
 > **Inspired by [Freehand](https://arxiv.org/abs/2612.02442) and [SMAT](https://arxiv.org/abs/2612.34628):** one `bash`
 > tool, own memory, and a meter instead of dozens of tools and fixed workflows, plus
@@ -41,19 +41,20 @@ inside the project folder.
 
 | Crate | Purpose | Status |
 |---|---|---|
-| [`kalita-core`](crates/kalita-core) | State machine, journal format, unloading rule, contracts | ready |
-| [`kalita-host`](crates/kalita-host) | Journal on disk, command runner, config trust, broker, main loop | in progress (`v0.4.0` host loop and config trust ready) |
-| [`kalita-provider`](crates/kalita-provider) | API formats and transport | in progress (`v0.4.0` contracts and HTTP/SSE transport ready) |
+| [`kalita-core`](crates/kalita-core) | State machine, journal format, unloading rule, sanitizer, contracts | ready |
+| [`kalita-host`](crates/kalita-host) | Journal on disk, command runner, config trust, manual gate, clean, main loop | in progress (`v0.5.0` manual gate and `clean` ready) |
+| [`kalita-provider`](crates/kalita-provider) | Anthropic, Responses, Chat formats, `portable()`, and HTTP/SSE transport | ready |
 | `kalita-memory` | Project graph memory, search, and terminal graph views | planned |
 | `kalita-team` | Pure self-managing team & board fold (`v2.0.0`) | planned |
 | `kalita-tui` | Interface | planned |
-| `kalita` | Binary | planned |
+| [`kalita`](crates/kalita) | Binary | in progress (`v0.5.0` headless CLI and `kalita clean` ready) |
 
 Inside the core:
 
 - [`machine.rs`](crates/kalita-core/src/machine.rs): the state machine
 - [`record.rs`](crates/kalita-core/src/record.rs): the journal format
 - [`plan.rs`](crates/kalita-core/src/plan.rs): when and what to unload from the context
+- [`sanitize.rs`](crates/kalita-core/src/sanitize.rs): stateful ECMA-48/BiDi terminal sanitizer and WYSIWYG escaping
 - [`ports.rs`](crates/kalita-core/src/ports.rs): contracts for the other crates
 
 ## Development
@@ -92,5 +93,5 @@ Run `just` to see all commands from the [`justfile`](justfile).
 [lic-badge]: https://img.shields.io/badge/license-Apache--2.0-4fb3e8?style=flat-square
 [rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
 [safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
-[ver-badge]: https://img.shields.io/badge/version-0.4.0-14405f?style=flat-square
+[ver-badge]: https://img.shields.io/badge/version-0.5.0-14405f?style=flat-square
 [os-badge]: https://img.shields.io/badge/platform-Linux_%7C_macOS-28415a?style=flat-square

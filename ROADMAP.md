@@ -69,22 +69,22 @@ Establish config trust boundaries in `kalita-host` and build the shared HTTP/SSE
 - [x] Define `Format`, `Decoder`, `Endpoint`, and `Failure` traits in `kalita-provider` and build the shared HTTP/SSE
   `Model` transport with streaming, retries (`Live::Reset`), 200 ms cancellation, and pre-flight context window checks.
 
-## v0.5.0: API formats, manual gate, and headless CLI (next)
+## v0.5.0: API formats, manual gate, and headless CLI (done)
 
 Connect all three API families, add base `manual` enforcement, and ship the `kalita` CLI without TUI.
 
-- [ ] Implement `Format` and `Wire` for Anthropic Messages, OpenAI Responses, and Chat Completions, including Claude
+- [x] Implement `Format` and `Wire` for Anthropic Messages, OpenAI Responses, and Chat Completions, including Claude
   `prefix_mismatch_behavior: "drop_block"` after edits and `portable()` cross-format conversion.
-- [ ] Author the ~200-word system prompt and canonical `bash(command, timeout_s?, label?)` tool schema.
-- [ ] Wrap `Executor` with the optional `manual` approval gate (`Exit::Denied` on refusal); fail closed in
+- [x] Author the ~200-word system prompt and canonical `bash(command, timeout_s?, label?)` tool schema.
+- [x] Wrap `Executor` with the optional `manual` approval gate (`Exit::Denied` on refusal); fail closed in
   non-interactive headless runs when `manual` approval is requested.
-- [ ] Ship the headless `kalita` CLI and `kalita clean` (`--cache`, `--sessions`, `--all`) with symlink-safe deletion
+- [x] Ship the headless `kalita` CLI and `kalita clean` (`--cache`, `--sessions`, `--all`) with symlink-safe deletion
   and active-session lock checks.
-- [ ] Add a minimal release workflow (SHA-pinned actions, minimal tag-only permissions) publishing Linux and macOS
+- [x] Add a minimal release workflow (SHA-pinned actions, minimal tag-only permissions) publishing Linux and macOS
   tarballs, `SHA256SUMS`, and a fail-closed HTTPS-only `curl` installer (`install.sh`) that verifies SHA-256 checksums
   in a private `mktemp -d` and atomically installs `kalita` into `~/.local/bin` without overwriting symlinks.
 
-## v0.6.0: Project graph memory
+## v0.6.0: Project graph memory (next)
 
 Add persistent project-scoped graph memory outside `kalita-core` (design in [docs/memory.md](docs/memory.md)).
 

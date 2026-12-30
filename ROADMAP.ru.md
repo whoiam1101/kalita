@@ -72,22 +72,22 @@
 - [x] Определить трейты `Format`, `Decoder`, `Endpoint` и `Failure` в `kalita-provider` и собрать общий транспорт
   HTTP/SSE `Model`: стриминг, повторы (`Live::Reset`), отмена за 200 мс и проверка окна контекста до запроса.
 
-## v0.5.0: Форматы API, базовый `manual` и CLI без TUI (дальше)
+## v0.5.0: Форматы API, базовый `manual` и CLI без TUI (готово)
 
 Подключаем три семейства API, базовое подтверждение команд и выпускаем `kalita` без TUI.
 
-- [ ] Реализовать `Format` и `Wire` для Anthropic Messages, OpenAI Responses и Chat Completions, включая
+- [x] Реализовать `Format` и `Wire` для Anthropic Messages, OpenAI Responses и Chat Completions, включая
   `prefix_mismatch_behavior: "drop_block"` для Claude после правок и конвертацию `portable()`.
-- [ ] Написать системный промпт (~200 слов) и каноническую схему инструмента `bash(command, timeout_s?, label?)`.
-- [ ] Обернуть `Executor` опциональным шлюзом одобрения `manual` (`Exit::Denied` при отказе); отказывать fail closed в
+- [x] Написать системный промпт (~200 слов) и каноническую схему инструмента `bash(command, timeout_s?, label?)`.
+- [x] Обернуть `Executor` опциональным шлюзом одобрения `manual` (`Exit::Denied` при отказе); отказывать fail closed в
   неинтерактивных запусках без TTY при запросе `manual`-подтверждения.
-- [ ] Собрать CLI без TUI (`kalita`) и `kalita clean` (`--cache`, `--sessions`, `--all`) с проверкой симлинков и
+- [x] Собрать CLI без TUI (`kalita`) и `kalita clean` (`--cache`, `--sessions`, `--all`) с проверкой симлинков и
   блокировок активных сессий.
-- [ ] Добавить минимальный релизный workflow (actions по SHA, минимальные права только на теги) с публикацией архивов
+- [x] Добавить минимальный релизный workflow (actions по SHA, минимальные права только на теги) с публикацией архивов
   для Linux и macOS, `SHA256SUMS` и fail-closed HTTPS-скрипта установки через `curl` (`install.sh`), проверяющего
   SHA-256 в приватном `mktemp -d` и атомарно ставящего `kalita` в `~/.local/bin` без перезаписи симлинков.
 
-## v0.6.0: Графовая память проекта
+## v0.6.0: Графовая память проекта (дальше)
 
 Добавляем долгосрочную графовую память проекта за пределами `kalita-core` (дизайн в
 [docs/memory.ru.md](docs/memory.ru.md)).

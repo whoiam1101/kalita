@@ -45,6 +45,38 @@ details = [
   "Allow BSD-3-Clause and ISC in deny.toml for rustls/aws-lc-rs transitive cryptography crates.",
 ]
 
+[[feat]]
+scope = "core"
+summary = "Add pure stateful ECMA-48 and BiDi terminal sanitizer in kalita-core"
+details = [
+  "Add kalita_core::sanitize with an O(1)-memory automaton (256-byte pending-sequence cap) filtering 7-bit ESC, 8-bit C1, C0, DEL, BiDi, and invisible Unicode controls across chunk boundaries at 100% line coverage.",
+  "Expose single-line strict, multi-line strict, and WYSIWYG visible escaping (with HIDDEN_CHARS_WARNING) without changing journal VERSION = 1.",
+]
+
+[[feat]]
+scope = "provider"
+summary = "Implement Anthropic, OpenAI Responses, and Chat Completions formats with portable()"
+details = [
+  "Implement Format, Wire, and streaming Decoder for Anthropic Messages (including prefix_mismatch_behavior: \"drop_block\" after edits, prompt caching, and consecutive user coalescing), OpenAI Responses (strict: false function tools, store: false unencrypted reasoning filtering, and incomplete delta persistence), and OpenAI Chat Completions.",
+  "Add cross-format portable() conversion stripping provider-specific reasoning, signature, and cache artifacts, FormatWire for Arc<dyn Format>, the ~200-word DEFAULT_SYSTEM_PROMPT, and canonical bash(command, timeout_s?, label?) schema.",
+]
+
+[[feat]]
+scope = "host"
+summary = "Add ManualGate approval wrapper and symlink-safe clean_project in kalita-host"
+details = [
+  "Wrap Executor with ManualGate enforcing WYSIWYG command escaping, Exit::Denied on refusal, pre/post-approval cancellation checks, and fail-closed NonInteractiveApprover without a TTY.",
+  "Add clean_project (--cache, --sessions, --all) using FD-pinned openat(O_NOFOLLOW) deletion, flock + post-lock inode verification on session.lock, and preservation of .kalita/config.toml and .gitignore, and reuse kalita_core::sanitize in unfamiliar .kalita/ inspection.",
+]
+
+[[feat]]
+scope = "cli"
+summary = "Ship headless kalita CLI binary and kalita clean subcommand"
+details = [
+  "Wire kalita-core, kalita-host, and kalita-provider into crates/kalita with fail-closed TrustStore gating before config or session loading, non-TTY manual refusal, sanitized stdout/stderr separation, deterministic exit codes (0/1/2/3/4/130), SIGINT forwarding, and interactive line REPL.",
+  "Expose kalita clean (--cache, --sessions, --all) reporting removed and actively locked sessions with non-zero exit on errors or skipped active locks.",
+]
+
 [[fix]]
 scope = "core"
 summary = "Prevent usize overflow in Record::Edit bounds check on crafted journals"
@@ -115,6 +147,14 @@ scope = "docs"
 summary = "Highlight SMAT inspiration alongside Freehand in README files"
 details = [
   "Add SMAT (arXiv:2612.34628) alongside Freehand in the top inspiration callout of README.md and README.ru.md, linking to docs/team.md and docs/team.ru.md.",
+]
+
+[[ci]]
+scope = "ci"
+summary = "Add tag-only release workflow and fail-closed HTTPS install.sh"
+details = [
+  "Add .github/workflows/release.yml using SHA-pinned actions and minimal tag-only permissions to build Linux and macOS tarballs (x86_64/aarch64), verify Cargo.toml version parity, and publish archives with SHA256SUMS.",
+  "Add POSIX install.sh enforcing HTTPS-only curl, SHA-256 verification in a private mktemp -d, pre-extraction single-entry tarball validation, ancestor and target symlink refusal, and atomic installation into ~/.local/bin.",
 ]
 
 [[chore]]
