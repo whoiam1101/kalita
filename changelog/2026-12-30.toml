@@ -157,6 +157,14 @@ details = [
   "Add POSIX install.sh enforcing HTTPS-only curl, SHA-256 verification in a private mktemp -d, pre-extraction single-entry tarball validation, ancestor and target symlink refusal, and atomic installation into ~/.local/bin.",
 ]
 
+[[ci]]
+scope = "ci"
+summary = "Publish GitHub Release notes from annotated git tags"
+details = [
+  "Switch gh release create in .github/workflows/release.yml from --generate-notes to --notes-from-tag so curated tag annotations populate GitHub Release bodies verbatim.",
+  "Add .agents/skills/dev-workflow/references/release-notes.md and require release-note review at the Publish gate in dev-workflow.",
+]
+
 [[chore]]
 scope = "repo"
 summary = "Expand .gitignore for Rust, Python hooks, caches, local scratch, editors, and OS files"
