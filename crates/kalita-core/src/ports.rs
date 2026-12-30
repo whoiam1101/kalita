@@ -55,7 +55,6 @@ pub enum Live {
 pub enum Event {
     Saved(Vec<Record>),
     Live(Ticket, Live),
-    Sandbox(bool),
     /// `applied: false` in the "only count" mode.
     Unload {
         plan: Plan,
