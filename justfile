@@ -36,4 +36,4 @@ hooks:
 
 [doc("Open the architecture in a browser")]
 docs:
-    xdg-open docs/architecture.html
+    {{ if os() == "macos" { "open" } else { "xdg-open" } }} docs/architecture.html

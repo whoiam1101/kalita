@@ -25,25 +25,35 @@ Check:
 
 Check against Kalita's threat model in [DOCTRINE.md](../../../../DOCTRINE.md),
 [ROADMAP.md](../../../../ROADMAP.md),
-[docs/architecture.html](../../../../docs/architecture.html), and
-[docs/memory.md](../../../../docs/memory.md):
+[docs/architecture.html](../../../../docs/architecture.html),
+[docs/memory.md](../../../../docs/memory.md), and [docs/team.md](../../../../docs/team.md):
 
-- Fail-closed defaults: sandbox startup and probe failures, `--no-sandbox` forcing `manual` even
-  interactively, non-TTY `--no-sandbox` refusal, and config trust violations.
-- Sandbox isolation and mounts: `bwrap` namespace, capability, session, env, and network isolation;
-  read-only `.git` (including worktree `.git` files and submodules), read-only `.kalita/` stub and
-  `work/out`, `--ro-bind` project mode, `seccomp`/Landlock hardening, and proxy SSRF/DNS-rebinding
-  blocks (loopback, RFC1918, link-local, IMDS).
-- Trust boundaries and transcript integrity: user vs project `.kalita/config.toml` restrictions,
-  external repo trust (`$XDG_STATE_HOME/kalita/`) without auto-resuming foreign `.kalita/` state,
-  blocking/flagging forged `user`-role transcript edits in `auto` mode, prompt-injection diff
-  visibility, and secret redaction before provider submission.
+- External isolation honesty and fail-closed boundaries: no OS sandbox claims, config trust
+  violations, non-TTY fail-closed refusal for both `manual`/`ask` prompts and unfamiliar `.kalita/`
+  (including `.kalita/memory/` and `.kalita/teams/`), and trust confirmation via
+  `$XDG_STATE_HOME/kalita/` without auto-resuming foreign state.
+- Process and secret hygiene: scrub configured `key_env` from all non-provider host child processes
+  (`bash`, host `git`, `$EDITOR`, MCP wrappers), pass `GIT_TERMINAL_PROMPT=0`, defensive CLI flags
+  on host `git` (`--no-pager`, `-c core.hooksPath=/dev/null`, `-c core.fsmonitor=false`,
+  `-c core.sshCommand=false`, `-c protocol.ext.allow=never`, `-c gc.auto=0`), and neutralized
+  `filter.*`/`diff.*`/`merge.*` drivers (or driver/filter-free plumbing), keep `bash` closed
+  `stdin` / no TTY / timeout + process-group `SIGTERM -> SIGKILL` / `OutputLimit`, enforce
+  `0700`/`0600` permissions and `.kalita/.gitignore` (`*`), and redact secrets before persistence
+  (`team.jsonl`, `kalita-memory`, commit titles/diffs) or provider submission.
+- Trust boundaries and transcript integrity: user vs project `.kalita/config.toml` restrictions
+  (project may only tighten caps or switch `auto` -> `manual`, never redirect keys or silently swap
+  local -> remote), blocking forged `user`-role `transcript.json` edits in `auto` mode,
+  prompt-injection diff visibility, and ANSI/OSC/C0 sanitization.
 - Filesystem, cleanup, and panic safety: `openat` + `O_NOFOLLOW`, symlink/path-traversal resistance
-  (including `kalita clean` and active-session locks), `0700`/`0600` permissions, and avoiding
-  panics (e.g., unchecked indexing or misused `#[expect]`) on untrusted input.
-- Multi-agent and ecosystem boundaries: child agents never exceed parent rights, authenticated
-  Unix-socket broker without raw mailbox exposure, per-agent `.kalita/home`, `human: false`
-  tagging, spawn-depth/budget caps, user-only MCP with explicit per-tool approval, and no
+  (`transcript.json`, `--file`/`--scope`, `kalita clean` + `LOCK_NB`), and avoiding panics (e.g.,
+  unchecked indexing or misused `#[expect]`) on untrusted input.
+- Multi-agent and ecosystem boundaries: authenticated per-peer `0600` Unix-socket broker in
+  unguessable per-peer nonce socket dirs within the portable `sun_path` bound (`<= 103` usable
+  bytes / `< 104` B), portable peer-credential and PGID verification (`SO_PEERCRED` on Linux;
+  `getpeereid`/`LOCAL_PEERCRED` + `LOCAL_PEERPID` on macOS, verifying
+  `getpgid(peer_pid) == peer_active_pgid`), honest same-UID broker boundary framing,
+  per-session/peer `home/`, broker-enforced `ro` tier and `manual`/policy gate, `human: false`
+  tagging, spawn/budget/turn/deadline caps, user-only MCP with explicit per-tool approval, and no
   project-over-user skill shadowing.
 
 ### 3. Correctness and Resilience
@@ -82,8 +92,9 @@ Add or prune axes to match the stage:
   cross-format conversion fidelity, and cache-prefix drop behavior.
 - **Docs or tooling-only stages**: run **Architecture and Contracts** and **Tests and
   Maintainability**; include **Security and Isolation** when scripts, hooks, CI workflows,
-  permissions, doctrine, memory-spec, or guardrail docs (`DOCTRINE*.md`, `docs/memory*.md`,
-  `.agents/skills/`, `AGENTS.md`), or dependency policy configs (`deny.toml`) change.
+  permissions, doctrine, architecture/memory/team specs, or guardrail docs (`DOCTRINE*.md`,
+  `docs/architecture.html`, `docs/memory*.md`, `docs/team*.md`, `.agents/skills/`, `AGENTS.md`),
+  or dependency policy configs (`deny.toml`) change.
 
 ## Reviewer Brief Contract
 
