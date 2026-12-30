@@ -1,6 +1,15 @@
 schema = 1
 date = 2026-12-30
 
+[[feat]]
+scope = "host"
+summary = "Add kalita-host portable bash runner, per-session layout, and key_env scrubbing"
+details = [
+  "Implement BashRunner (kalita_core::ports::Executor) for Linux and macOS with fresh bash per call, closed stdin, detached POSIX session via ProcessSession (setsid), combined CLOEXEC host pipe with exact OutputLimit accounting, 120 KB command cap, default/max timeout caps, and SIGTERM -> 500 ms -> SIGKILL process-group teardown plus direct-child reaping on every exit path.",
+  "Add SessionLayout for per-session sessions/<id>/{home,work,work/out} directories with strict ID validation, component-wise openat(O_NOFOLLOW) symlink rejection, umask-independent 0700/0600 permissions, and reusable scrub_key_env child environment sanitization.",
+  "Scope deny.toml targets to Linux and macOS (x86_64/aarch64) and enable allow-wildcard-paths for private workspace path dependencies.",
+]
+
 [[refactor]]
 scope = "core"
 summary = "Remove Event::Sandbox from kalita-core under external-isolation model"

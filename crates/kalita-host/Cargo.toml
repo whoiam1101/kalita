@@ -1,0 +1,19 @@
+[package]
+name = "kalita-host"
+description = "Host command runner, per-session layout, and child environment hygiene for Kalita"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kalita-core = { path = "../kalita-core" }
+process-wrap.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
