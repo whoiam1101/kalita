@@ -13,7 +13,7 @@ use kalita_core::{
     Effect, Input, Json, Phase, Plan, Record, Wire,
     ports::{Event, Executor, Model},
 };
-use std::sync::Arc;
+use std::{io, sync::Arc};
 
 const OVERFLOW_RESUME_TEXT: &str = "[harness] unloaded older command outputs to fit context window";
 
@@ -35,15 +35,31 @@ pub(super) fn mirror_transcript_nonfatal(
     transcript: &TranscriptMirror,
     context: &[Json],
     on_event: &mut impl FnMut(Event),
-) {
+) -> bool {
     if let Err(err) = transcript.write(context) {
         on_event(Event::Problem(format!(
             "failed to mirror transcript.json: {err}"
         )));
+        false
+    } else {
+        true
     }
 }
 
 impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
+    pub(super) fn try_mirror_raw(&mut self) -> io::Result<()> {
+        let res = self.transcript.write(&self.core.state().context);
+        self.mirror_synced = res.is_ok();
+        res
+    }
+
+    pub(super) fn try_mirror(&mut self, on_event: &mut impl FnMut(Event)) -> bool {
+        let synced =
+            mirror_transcript_nonfatal(&self.transcript, &self.core.state().context, on_event);
+        self.mirror_synced = synced;
+        synced
+    }
+
     pub(super) fn is_cache_cold(&self) -> bool {
         let now = (self.clock)();
         let ttl_ms = self.config.unload.cache_ttl_s.saturating_mul(1_000);
@@ -108,7 +124,12 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         Ok(Some(plan))
     }
 
-    pub(super) fn execute_effect(&mut self, effect: Effect) -> Result<(), HostError> {
+    pub(super) fn execute_effect(
+        &mut self,
+        effect: Effect,
+        attempted_mirror: bool,
+        on_event: &mut impl FnMut(Event),
+    ) -> Result<(), HostError> {
         match effect {
             Effect::Ask(ticket) => {
                 let worker = spawn_ask(
@@ -120,6 +141,9 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
                 self.workers.insert(ticket, worker);
             }
             Effect::Run { ticket, call, out } => {
+                if !self.mirror_synced && !attempted_mirror {
+                    self.try_mirror(on_event);
+                }
                 let spec = RunSpec {
                     ticket,
                     call,
@@ -127,6 +151,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
                     layout: &self.layout,
                     transcript: &self.transcript,
                     old_context: self.core.state().context.clone(),
+                    read_transcript: self.mirror_synced,
                     config: &self.config,
                 };
                 if let Some(worker) = spawn_run(spec, Arc::clone(&self.executor), self.tx.clone())?

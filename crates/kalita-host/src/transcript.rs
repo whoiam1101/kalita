@@ -132,11 +132,24 @@ impl TranscriptMirror {
 
     /// Atomically write `items` as pretty-printed JSON to `work/transcript.json` with mode `0600`.
     ///
-    /// Writes to a private temporary file in `work/` and replaces `transcript.json` via `renameat`,
-    /// so any pre-existing symlink at `transcript.json` is replaced rather than followed.
+    /// Enforces the same byte-size and JSON nesting depth limits as [`Self::read`] before creating
+    /// a temporary file, then replaces `transcript.json` via `renameat` so any pre-existing symlink
+    /// is replaced rather than followed.
     pub fn write(&self, items: &[Json]) -> io::Result<()> {
         let bytes = serde_json::to_vec_pretty(items)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        if bytes.len() > self.config.max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "transcript.json exceeds maximum size of {} bytes",
+                    self.config.max_bytes
+                ),
+            ));
+        }
+        if let Err(err) = check_json_depth(&bytes, self.config.max_depth) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, err));
+        }
         let work_fd = self.layout.open_work_dir()?;
         let (tmp_name, tmp_fd) = create_unique_tmp_0600(work_fd.as_fd())?;
 

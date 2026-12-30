@@ -10,14 +10,16 @@ use kalita_core::{
     VERSION, Wire,
     ports::{Cancel, Event, Executor, Exit, Live, Model, Request},
 };
-use kalita_host::{Host, HostConfig, HostError, SessionLayout, UnloadConfig, UnloadMode};
+use kalita_host::{
+    Host, HostConfig, HostError, SessionLayout, TranscriptConfig, TranscriptMirror, UnloadConfig,
+    UnloadMode,
+};
 use serde_json::json;
 use std::{
     collections::VecDeque,
     error::Error,
     fs::{self, File},
     io::{self, Write},
-    os::unix::fs::PermissionsExt,
     path::Path,
     sync::{Arc, Mutex},
     time::Duration,
@@ -136,18 +138,50 @@ fn user_msg() -> Json {
     json!({"role": "user", "content": "go"})
 }
 
+fn noop_exec() -> Arc<FnExecutor> {
+    Arc::new(FnExecutor(Box::new(|_, _, _, _| Ok(Exit::Code(0)))))
+}
+
+fn has_problem(events: &[Event], needle: &str) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, Event::Problem(p) if p.contains(needle)))
+}
+
+fn has_saved(events: &[Event], pred: impl Fn(&Record) -> bool) -> bool {
+    events.iter().any(|e| match e {
+        Event::Saved(recs) => recs.iter().any(&pred),
+        _ => false,
+    })
+}
+
+fn open_host<M: Model + 'static>(
+    layout: &SessionLayout,
+    model: Arc<M>,
+    exec: Arc<FnExecutor>,
+    cfg: HostConfig,
+    on_event: impl FnMut(Event),
+) -> Result<Host<TestWire, M, FnExecutor>, HostError> {
+    Host::open(
+        layout.clone(),
+        session_for(layout.project_root()),
+        TestWire,
+        model,
+        exec,
+        cfg,
+        on_event,
+    )
+}
+
 #[test]
 fn panicking_model_and_executor_return_worker_panicked_and_poison_host() -> TestResult {
     // 1. Panicking Model poisons Host.
     let dir1 = tempdir()?;
     let layout1 = SessionLayout::prepare(dir1.path(), "panic_model")?;
-    let exec1 = Arc::new(FnExecutor(Box::new(|_, _, _, _| Ok(Exit::Code(0)))));
-    let mut host1 = Host::open(
-        layout1.clone(),
-        session_for(layout1.project_root()),
-        TestWire,
+    let mut host1 = open_host(
+        &layout1,
         Arc::new(PanicModel),
-        exec1,
+        noop_exec(),
         config_with_inline(1024),
         |_| {},
     )?;
@@ -177,15 +211,7 @@ fn panicking_model_and_executor_return_worker_panicked_and_poison_host() -> Test
     let exec2 = Arc::new(FnExecutor(Box::new(|_, _, _, _| {
         panic!("simulated executor panic");
     })));
-    let mut host2 = Host::open(
-        layout2.clone(),
-        session_for(layout2.project_root()),
-        TestWire,
-        model2,
-        exec2,
-        config_with_inline(1024),
-        |_| {},
-    )?;
+    let mut host2 = open_host(&layout2, model2, exec2, config_with_inline(1024), |_| {})?;
     let err2 = host2
         .run_user("go".into(), user_msg(), true, |_| {})
         .err()
@@ -215,37 +241,14 @@ fn create_out_file_and_executor_io_errors_close_begin_without_wedging() -> TestR
     })));
 
     let mut events = Vec::new();
-    let mut host = Host::open(
-        layout.clone(),
-        session_for(layout.project_root()),
-        TestWire,
-        model,
-        exec,
-        config_with_inline(1024),
-        |e| events.push(e),
-    )?;
+    let mut host = open_host(&layout, model, exec, config_with_inline(1024), |e| {
+        events.push(e);
+    })?;
     host.run_user("go".into(), user_msg(), true, |e| events.push(e))?;
 
     assert_eq!(host.state().phase, Phase::Idle);
-    let problems: Vec<&str> = events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Problem(p) => Some(p.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.contains("failed to create output file")),
-        "expected create_out_file problem, got {problems:?}"
-    );
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.contains("command execution failed")),
-        "expected executor io problem, got {problems:?}"
-    );
+    assert!(has_problem(&events, "failed to create output file"));
+    assert!(has_problem(&events, "command execution failed"));
     let error_ends = events
         .iter()
         .flat_map(|e| match e {
@@ -275,6 +278,7 @@ fn inline_utf8_truncation_and_exit_variants_format_cleanly() -> TestResult {
     let model = Arc::new(QueueModel::new(vec![
         Ok(call_reply("utf8", "utf8", Some(0))),
         Ok(call_reply("code42", "code42", None)),
+        Ok(call_reply("sig9", "sig9", None)),
         Ok(call_reply("timeout", "timeout", None)),
         Ok(call_reply("limit", "limit", None)),
         Ok(call_reply("denied", "denied", None)),
@@ -296,6 +300,7 @@ fn inline_utf8_truncation_and_exit_variants_format_cleanly() -> TestResult {
                 out.write_all(b"err")?;
                 Ok(Exit::Code(42))
             }
+            "sig9" => Ok(Exit::Signal(9)),
             "timeout" => Ok(Exit::Timeout),
             "limit" => Ok(Exit::OutputLimit),
             "denied" => {
@@ -341,6 +346,7 @@ fn inline_utf8_truncation_and_exit_variants_format_cleanly() -> TestResult {
     );
 
     assert!(tool_content("code42")?.contains("[exit code 42]"));
+    assert!(tool_content("sig9")?.contains("[killed by signal 9]"));
     assert!(tool_content("timeout")?.contains("[timed out]"));
     assert!(tool_content("limit")?.contains("[output limit exceeded"));
     assert!(tool_content("denied")?.contains("[denied: operator refused]"));
@@ -354,14 +360,10 @@ fn transcript_mirror_write_failure_is_non_fatal_after_wal_append() -> TestResult
     let dir = tempdir()?;
     let layout = SessionLayout::prepare(dir.path(), "mirror_fail")?;
     let model = Arc::new(QueueModel::new(vec![Ok(done_reply("finished ok"))]));
-    let exec = Arc::new(FnExecutor(Box::new(|_, _, _, _| Ok(Exit::Code(0)))));
-
-    let mut host = Host::open(
-        layout.clone(),
-        session_for(layout.project_root()),
-        TestWire,
+    let mut host = open_host(
+        &layout,
         model,
-        exec,
+        noop_exec(),
         config_with_inline(1024),
         |_| {},
     )?;
@@ -374,27 +376,120 @@ fn transcript_mirror_write_failure_is_non_fatal_after_wal_append() -> TestResult
 
     let mut events = Vec::new();
     let run_res = host.run_user("go".into(), user_msg(), true, |e| events.push(e));
-    // Clean up blocker before asserting so tempdir cleans smoothly.
-    let _ = fs::set_permissions(layout.work_dir(), fs::Permissions::from_mode(0o700));
     let _ = fs::remove_dir_all(layout.transcript_path());
 
     run_res?;
     assert_eq!(host.state().phase, Phase::Idle);
-    assert!(
-        events.iter().any(
-            |e| matches!(e, Event::Problem(p) if p.contains("failed to mirror transcript.json"))
-        ),
-        "expected non-fatal mirror Event::Problem, got {events:?}"
-    );
-    assert!(events.iter().any(|e| match e {
-        Event::Saved(recs) => recs.iter().any(|r| matches!(
+    assert!(has_problem(&events, "failed to mirror transcript.json"));
+    assert!(has_saved(&events, |r| {
+        matches!(
             r,
             Record::Stop {
                 why: Stop::Done,
                 ..
             }
-        )),
-        _ => false,
+        )
     }));
+    Ok(())
+}
+
+#[test]
+fn stale_transcript_after_mirror_failure_does_not_delete_context() -> TestResult {
+    let dir = tempdir()?;
+    let layout = SessionLayout::prepare(dir.path(), "stale_mirror")?;
+    let model = Arc::new(QueueModel::new(vec![
+        Ok(done_reply("ok1")),
+        Ok(call_reply("c1", "noop", None)),
+        Ok(done_reply("ok2")),
+    ]));
+    let mut cfg = config_with_inline(1024);
+    cfg.transcript = TranscriptConfig {
+        max_bytes: 160,
+        max_depth: 64,
+    };
+
+    let mut host = open_host(&layout, model, noop_exec(), cfg, |_| {})?;
+    // Turn 1 fits within max_bytes and writes a valid transcript.json on disk.
+    host.run_user(
+        "t1".into(),
+        json!({"role": "user", "content": "t1"}),
+        true,
+        |_| {},
+    )?;
+    assert!(fs::read_to_string(layout.transcript_path())?.contains("ok1"));
+
+    // Turn 2 exceeds max_bytes -> mirror fails while Turn 1's valid transcript.json stays on disk.
+    let turn2_item = json!({"role": "user", "content": "t2 ".repeat(40)});
+    let mut t2_events = Vec::new();
+    host.run_user("t2".into(), turn2_item.clone(), true, |e| t2_events.push(e))?;
+
+    assert_eq!(host.state().phase, Phase::Idle);
+    assert!(host.state().context.contains(&turn2_item));
+    assert!(!has_saved(&t2_events, |r| matches!(r, Record::Edit { .. })));
+    assert!(!has_problem(&t2_events, "transcript.json edit rejected"));
+    assert!(has_problem(&t2_events, "failed to mirror transcript.json"));
+    Ok(())
+}
+
+#[test]
+fn oversized_or_overdeep_mirror_fails_write_cleanly_without_false_rejection() -> TestResult {
+    let dir = tempdir()?;
+    let layout = SessionLayout::prepare(dir.path(), "mirror_bounds")?;
+    let bytes_err = TranscriptMirror::new(
+        layout.clone(),
+        TranscriptConfig {
+            max_bytes: 16,
+            max_depth: 64,
+        },
+    )
+    .write(&[user_msg()])
+    .err()
+    .ok_or("expected max_bytes InvalidData")?;
+    assert_eq!(bytes_err.kind(), io::ErrorKind::InvalidData);
+    assert!(bytes_err.to_string().contains("exceeds maximum size"));
+
+    let depth_err = TranscriptMirror::new(
+        layout.clone(),
+        TranscriptConfig {
+            max_bytes: 16 * 1024,
+            max_depth: 1,
+        },
+    )
+    .write(&[user_msg()])
+    .err()
+    .ok_or("expected max_depth InvalidData")?;
+    assert_eq!(depth_err.kind(), io::ErrorKind::InvalidData);
+    assert!(depth_err.to_string().contains("maximum nesting depth"));
+
+    let model = Arc::new(QueueModel::new(vec![
+        Ok(call_reply("c1", "noop", None)),
+        Ok(done_reply("ok")),
+    ]));
+    let mut cfg = config_with_inline(1024);
+    cfg.transcript = TranscriptConfig {
+        max_bytes: 16 * 1024,
+        max_depth: 1,
+    };
+
+    let mut events = Vec::new();
+    let mut host = open_host(&layout, model, noop_exec(), cfg, |e| events.push(e))?;
+    host.run_user("go".into(), user_msg(), true, |e| events.push(e))?;
+
+    assert_eq!(host.state().phase, Phase::Idle);
+    assert!(host.state().context.contains(&user_msg()));
+    assert!(has_problem(&events, "maximum nesting depth"));
+    assert!(!has_problem(&events, "transcript.json edit rejected"));
+    let c1 = host
+        .state()
+        .context
+        .iter()
+        .find(|v| v["call_id"] == "c1")
+        .ok_or("missing c1")?;
+    assert!(
+        !c1["content"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("[harness] transcript.json edit rejected")
+    );
     Ok(())
 }

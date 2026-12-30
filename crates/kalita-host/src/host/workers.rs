@@ -119,6 +119,7 @@ struct RunJob {
     read_file: File,
     old_context: Vec<Json>,
     transcript: TranscriptMirror,
+    read_transcript: bool,
     auto_mode: bool,
     max_inline_bytes: usize,
 }
@@ -130,6 +131,7 @@ pub(super) struct RunSpec<'a> {
     pub(super) layout: &'a SessionLayout,
     pub(super) transcript: &'a TranscriptMirror,
     pub(super) old_context: Vec<Json>,
+    pub(super) read_transcript: bool,
     pub(super) config: &'a HostConfig,
 }
 
@@ -227,6 +229,7 @@ pub(super) fn spawn_run<E: Executor + 'static>(
         read_file,
         old_context: spec.old_context,
         transcript: spec.transcript.clone(),
+        read_transcript: spec.read_transcript,
         auto_mode: spec.config.auto_mode,
         max_inline_bytes: spec.config.max_inline_output_bytes,
     };
@@ -285,7 +288,7 @@ fn execute_run_job<E: Executor>(executor: &E, mut job: RunJob, cancel: &Cancel) 
         &job.out_rel,
     );
 
-    let (context_edit, problem) = if denied {
+    let (context_edit, problem) = if denied || !job.read_transcript {
         (None, None)
     } else {
         match job.transcript.read(&job.old_context, job.auto_mode) {

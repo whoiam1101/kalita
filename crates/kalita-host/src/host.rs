@@ -32,6 +32,13 @@ use std::{
 use types::{Clock, system_millis};
 use workers::{HostCommand, LoopMsg, WorkerHandle};
 
+#[derive(Default)]
+struct DriveState {
+    turn_ran: bool,
+    last_stop_overflow: bool,
+    cold_unloaded: bool,
+}
+
 /// Orchestrates one Kalita session: durable WAL writes, context mirroring,
 /// model and shell workers, overflow fallback, and idle context unloading.
 pub struct Host<W: Wire, M: Model + 'static, E: Executor + 'static> {
@@ -48,6 +55,7 @@ pub struct Host<W: Wire, M: Model + 'static, E: Executor + 'static> {
     rx: mpsc::Receiver<LoopMsg>,
     workers: HashMap<Ticket, WorkerHandle>,
     last_ask_at: Option<Millis>,
+    mirror_synced: bool,
     overflow_retried: bool,
     poisoned: bool,
 }
@@ -85,6 +93,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
             rx,
             workers: HashMap::new(),
             last_ask_at: opened.last_ask_at,
+            mirror_synced: opened.mirror_synced,
             overflow_retried: false,
             poisoned: false,
         })
@@ -119,9 +128,12 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         mut on_event: impl FnMut(Event),
     ) -> Result<(), HostError> {
         self.ensure_not_poisoned()?;
-        let mut last_stop_overflow = false;
-        self.submit_user(text, item, human, &mut last_stop_overflow, &mut on_event)?;
-        self.drive_inner(true, last_stop_overflow, &mut on_event)
+        let mut drive = DriveState {
+            turn_ran: true,
+            ..DriveState::default()
+        };
+        self.submit_user(text, item, human, &mut drive, &mut on_event)?;
+        self.drive_inner(drive, &mut on_event)
     }
 
     /// Apply a direct context edit while idle. Returns `true` if a `Record::Edit` was saved.
@@ -145,8 +157,11 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
     /// Drive any active effects or queued [`HostController`] commands until the session is idle.
     pub fn drive(&mut self, mut on_event: impl FnMut(Event)) -> Result<(), HostError> {
         self.ensure_not_poisoned()?;
-        let started_busy = self.core.state().phase != Phase::Idle;
-        self.drive_inner(started_busy, false, &mut on_event)
+        let drive = DriveState {
+            turn_ran: self.core.state().phase != Phase::Idle,
+            ..DriveState::default()
+        };
+        self.drive_inner(drive, &mut on_event)
     }
 
     /// Evaluate idle `plan()` unloading immediately if the session is currently `Idle`.
@@ -172,15 +187,14 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
 
     fn drive_inner(
         &mut self,
-        mut turn_ran: bool,
-        mut last_stop_overflow: bool,
+        mut drive: DriveState,
         on_event: &mut impl FnMut(Event),
     ) -> Result<(), HostError> {
         loop {
             if self.core.state().phase == Phase::Idle {
                 match self.rx.try_recv() {
                     Ok(msg) => {
-                        self.handle_msg(msg, &mut turn_ran, &mut last_stop_overflow, on_event)?;
+                        self.handle_msg(msg, &mut drive, on_event)?;
                         continue;
                     }
                     Err(mpsc::TryRecvError::Empty) => {
@@ -195,10 +209,14 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
             let Ok(msg) = self.rx.recv() else {
                 break;
             };
-            self.handle_msg(msg, &mut turn_ran, &mut last_stop_overflow, on_event)?;
+            self.handle_msg(msg, &mut drive, on_event)?;
         }
 
-        if turn_ran && !last_stop_overflow && self.core.state().phase == Phase::Idle {
+        if drive.turn_ran
+            && !drive.last_stop_overflow
+            && !drive.cold_unloaded
+            && self.core.state().phase == Phase::Idle
+        {
             let _ = self.run_idle_unload(on_event)?;
         }
         Ok(())
@@ -207,13 +225,12 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
     fn handle_msg(
         &mut self,
         msg: LoopMsg,
-        turn_ran: &mut bool,
-        last_stop_overflow: &mut bool,
+        drive: &mut DriveState,
         on_event: &mut impl FnMut(Event),
     ) -> Result<(), HostError> {
         match msg {
             LoopMsg::Command(cmd) => {
-                self.handle_command(cmd, turn_ran, last_stop_overflow, on_event)?;
+                self.handle_command(cmd, drive, on_event)?;
             }
             LoopMsg::Live(ticket, live) => {
                 if self.core.state().phase == Phase::Asking(ticket) {
@@ -221,7 +238,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
                 }
             }
             LoopMsg::AskDone(ticket, result) => {
-                self.handle_ask_done(ticket, result, last_stop_overflow, on_event)?;
+                self.handle_ask_done(ticket, result, drive, on_event)?;
             }
             LoopMsg::RunDone(ticket, outcome) => {
                 self.finish_worker(ticket)?;
@@ -232,7 +249,13 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
                         text: outcome.text,
                         edit: outcome.edit,
                     };
-                    self.apply_input(input, true, outcome.problem, last_stop_overflow, on_event)?;
+                    self.apply_input(
+                        input,
+                        true,
+                        outcome.problem,
+                        &mut drive.last_stop_overflow,
+                        on_event,
+                    )?;
                 }
             }
             LoopMsg::WorkerPanicked(ticket) => {
@@ -250,7 +273,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         &mut self,
         ticket: Ticket,
         result: Result<kalita_core::Reply, kalita_core::Fault>,
-        last_stop_overflow: &mut bool,
+        drive: &mut DriveState,
         on_event: &mut impl FnMut(Event),
     ) -> Result<(), HostError> {
         self.finish_worker(ticket)?;
@@ -260,6 +283,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         let input = match result {
             Ok(reply) => {
                 self.last_ask_at = Some((self.clock)());
+                drive.cold_unloaded = false;
                 if reply.finish != Finish::ContextFull {
                     self.overflow_retried = false;
                 }
@@ -267,7 +291,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
             }
             Err(fault) => Input::Fault(ticket, fault),
         };
-        let _ = self.apply_input(input, false, None, last_stop_overflow, on_event)?;
+        let _ = self.apply_input(input, false, None, &mut drive.last_stop_overflow, on_event)?;
         Ok(())
     }
 
@@ -276,11 +300,11 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         text: String,
         item: Json,
         human: bool,
-        last_stop_overflow: &mut bool,
+        drive: &mut DriveState,
         on_event: &mut impl FnMut(Event),
     ) -> Result<(), HostError> {
         if self.core.state().phase == Phase::Idle && self.is_cache_cold() {
-            let _ = self.run_idle_unload(on_event)?;
+            drive.cold_unloaded = self.run_idle_unload(on_event)?.is_some();
         }
         if human {
             self.overflow_retried = false;
@@ -289,7 +313,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
             Input::User { text, item, human },
             false,
             None,
-            last_stop_overflow,
+            &mut drive.last_stop_overflow,
             on_event,
         )?;
         Ok(())
@@ -298,18 +322,22 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
     fn handle_command(
         &mut self,
         cmd: HostCommand,
-        turn_ran: &mut bool,
-        last_stop_overflow: &mut bool,
+        drive: &mut DriveState,
         on_event: &mut impl FnMut(Event),
     ) -> Result<(), HostError> {
         match cmd {
             HostCommand::User { text, item, human } => {
-                *turn_ran = true;
-                self.submit_user(text, item, human, last_stop_overflow, on_event)?;
+                drive.turn_ran = true;
+                self.submit_user(text, item, human, drive, on_event)?;
             }
             HostCommand::Interrupt => {
-                let _ =
-                    self.apply_input(Input::Interrupt, false, None, last_stop_overflow, on_event)?;
+                let _ = self.apply_input(
+                    Input::Interrupt,
+                    false,
+                    None,
+                    &mut drive.last_stop_overflow,
+                    on_event,
+                )?;
             }
         }
         Ok(())
@@ -347,6 +375,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         let step = self.core.handle(now, input);
 
         let mut hit_overflow = false;
+        let mut attempted_mirror = false;
         if !step.records.is_empty() {
             if let Err(err) = self.journal.append(&step.records) {
                 self.poison();
@@ -364,8 +393,9 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
                     }
                 )
             });
-            let mirror_err = if should_mirror_records(&step.records, from_ran) {
-                self.transcript.write(&self.core.state().context).err()
+            attempted_mirror = should_mirror_records(&step.records, from_ran);
+            let mirror_err = if attempted_mirror {
+                self.try_mirror_raw().err()
             } else {
                 None
             };
@@ -392,7 +422,7 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         }
 
         for effect in step.effects {
-            if let Err(err) = self.execute_effect(effect) {
+            if let Err(err) = self.execute_effect(effect, attempted_mirror, on_event) {
                 self.poison();
                 return Err(err);
             }

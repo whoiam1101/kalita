@@ -142,6 +142,14 @@ impl Journal {
     /// Append a non-empty batch of records as one newline-terminated JSON line with a chained
     /// SHA-256 checksum, syncing data before advancing in-memory state.
     pub fn append(&mut self, records: &[Record]) -> Result<(), JournalError> {
+        self.append_with_limit(records, MAX_JOURNAL_LINE_BYTES)
+    }
+
+    fn append_with_limit(
+        &mut self,
+        records: &[Record],
+        max_line_bytes: usize,
+    ) -> Result<(), JournalError> {
         if records.is_empty() {
             return Ok(());
         }
@@ -159,6 +167,16 @@ impl Journal {
         buf.extend_from_slice(MID_RECORDS.as_bytes());
         buf.extend_from_slice(canonical.as_bytes());
         buf.extend_from_slice(b"}\n");
+
+        if buf.len() > max_line_bytes {
+            return Err(JournalError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "journal line of {} bytes exceeds maximum size of {max_line_bytes} bytes",
+                    buf.len()
+                ),
+            )));
+        }
 
         self.file.seek(SeekFrom::Start(self.valid_end))?;
         if let Err(err) = self
@@ -395,7 +413,51 @@ fn hex_lower(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempfile;
+    use tempfile::{tempdir, tempfile};
+
+    #[test]
+    fn append_enforces_line_size_cap_symmetrically_without_mutating_state()
+    -> Result<(), Box<dyn Error>> {
+        let dir = tempdir()?;
+        let layout = SessionLayout::prepare(dir.path(), "append_cap")?;
+        let mut journal = Journal::open(&layout)?.journal;
+        let records = [Record::Cancel];
+        let canonical = serde_json::to_string(&records)?;
+        let exact_len = PREFIX_PREV.len()
+            + HASH_HEX_LEN * 2
+            + MID_HASH.len()
+            + MID_RECORDS.len()
+            + canonical.len()
+            + 2;
+
+        let err = journal
+            .append_with_limit(&records, exact_len - 1)
+            .err()
+            .ok_or("expected oversized append error")?;
+        assert!(matches!(err, JournalError::Io(ref e) if e.kind() == io::ErrorKind::InvalidInput));
+        assert_eq!(journal.last_hash(), GENESIS_HASH);
+        assert_eq!((journal.valid_end, journal.line_count()), (0, 0));
+        assert_eq!(journal.file.metadata()?.len(), 0);
+
+        journal.append_with_limit(&records, exact_len)?;
+        assert_eq!(
+            (journal.line_count(), journal.valid_end),
+            (1, exact_len as u64)
+        );
+        journal.file.seek(SeekFrom::Start(0))?;
+        let replayed = replay_journal_with_limit(&journal.file, exact_len)?;
+        assert_eq!(
+            (replayed.records, replayed.truncated_tail),
+            (records.to_vec(), false)
+        );
+        drop(journal);
+        let reopened = Journal::open(&layout)?;
+        assert_eq!(
+            (reopened.records, reopened.truncated_tail),
+            (records.to_vec(), false)
+        );
+        Ok(())
+    }
 
     #[test]
     fn replay_enforces_line_size_cap_and_fails_closed() -> Result<(), Box<dyn Error>> {
@@ -419,8 +481,7 @@ mod tests {
             .err()
             .ok_or("expected Corrupt")?;
         assert!(
-            matches!(err, JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size")),
-            "got {err}"
+            matches!(err, JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size"))
         );
 
         // Oversized non-newline-terminated blob fails closed rather than truncating.
@@ -431,8 +492,7 @@ mod tests {
             .err()
             .ok_or("expected Corrupt")?;
         assert!(
-            matches!(blob_err, JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size")),
-            "got {blob_err}"
+            matches!(blob_err, JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size"))
         );
         Ok(())
     }

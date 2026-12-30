@@ -193,6 +193,17 @@ fn tracker_protects_last_three_outputs_and_respects_edit_revert() -> Result<(), 
     Ok(())
 }
 
+fn unloaded_ids(ctx: &[Json]) -> Vec<&str> {
+    ctx.iter()
+        .filter(|v| {
+            v["content"]
+                .as_str()
+                .is_some_and(|s| s.contains("[unloaded: full output"))
+        })
+        .filter_map(|v| v["call_id"].as_str())
+        .collect()
+}
+
 #[test]
 fn tracker_skips_unknown_denied_and_preserves_untouched_outputs_in_edit_span()
 -> Result<(), Box<dyn Error>> {
@@ -222,20 +233,37 @@ fn tracker_skips_unknown_denied_and_preserves_untouched_outputs_in_edit_span()
     let edit_step = core.handle(400, Input::Edit(edited));
     tracker.apply_all(&edit_step.records);
 
+    // Advance a few lightweight turns so a single output (`c3`) crosses `plan()`'s
+    // rent-or-buy threshold while c0/c1/c2/c4 remain large non-unloadable items.
+    for t in 0..8 {
+        let step = core.handle(
+            500 + t * 10,
+            Input::User {
+                text: "ping".to_owned(),
+                item: json!({"role": "user", "content": "ping"}),
+                human: true,
+            },
+        );
+        tracker.apply_all(&step.records);
+        finish_turn(&mut core, &mut tracker);
+    }
+
     // Only untouched c3 (not c0 Unknown, not c1 Denied, not edited c2/c4, not last 3 c5..c7)
     // must be unloaded, and both overflow_unload and cold plan_unload agree.
     let overflow = tracker
         .overflow_unload(&core.state().context, &UnitWire)
         .ok_or("expected c3 to remain unloadable")?;
-    let unloaded_ids: Vec<&str> = overflow
-        .iter()
-        .filter(|v| {
-            v["content"]
-                .as_str()
-                .is_some_and(|s| s.contains("[unloaded: full output"))
-        })
-        .filter_map(|v| v["call_id"].as_str())
-        .collect();
-    assert_eq!(unloaded_ids, vec!["c3"]);
+    assert_eq!(unloaded_ids(&overflow), vec!["c3"]);
+
+    let price = Price {
+        input: 4.0,
+        cached: 0.2,
+        cache_write: 5.0,
+        output: 20.0,
+    };
+    let decision = tracker
+        .plan_unload(&core.state().context, &UnitWire, &price, true)
+        .ok_or("expected cold plan_unload to select c3")?;
+    assert_eq!(unloaded_ids(&decision.edited_context), vec!["c3"]);
     Ok(())
 }
