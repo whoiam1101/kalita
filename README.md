@@ -23,8 +23,8 @@ English | [Русский](README.ru.md)
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: only the core is ready.
 
 > **Inspired by [Freehand](https://arxiv.org/abs/2612.02442):** one `bash` tool, own memory, and a meter instead of
-> dozens of tools and fixed workflows. On top of that, Kalita adds a sandbox, a crash-safe journal, and cache-aware
-> unloading for local work.
+> dozens of tools and fixed workflows. Built for isolated machines (dedicated PC, VM, or Docker), Kalita adds a
+> crash-safe journal, cache-aware unloading, and budget and process discipline on top.
 
 ## The name
 
@@ -39,7 +39,7 @@ inside the project folder.
 | Crate | Purpose | Status |
 |---|---|---|
 | [`kalita-core`](crates/kalita-core) | State machine, journal format, unloading rule, contracts | ready |
-| `kalita-host` | Journal on disk, running commands, sandbox, main loop | planned |
+| `kalita-host` | Journal on disk, command runner, broker, main loop | planned |
 | `kalita-provider` | API formats and transport | planned |
 | `kalita-memory` | Project graph memory, search, and terminal graph views | planned |
 | `kalita-team` | Pure self-managing team & board fold (`v2.0.0`) | planned |
@@ -55,8 +55,9 @@ Inside the core:
 
 ## Development
 
-Requires Linux (for the `bwrap` sandbox and `just docs`), Rust, Python 3.11+, [just](https://just.systems) and
-[pre-commit](https://pre-commit.com).
+Supports Linux and macOS. Requires Rust, Python 3.11+, [just](https://just.systems), and
+[pre-commit](https://pre-commit.com). `just docs` opens `docs/architecture.html` via `xdg-open` on Linux or `open` on
+macOS.
 
 ```sh
 just setup
@@ -68,7 +69,8 @@ Run `just` to see all commands from the [`justfile`](justfile).
 ## Documents
 
 - [Doctrine](DOCTRINE.md)
-- [Architecture](docs/architecture.html) (in Russian; clone the repository and run `just docs` to view it)
+- [Architecture](docs/architecture.html) (in Russian; clone the repository and run `just docs`, or
+  `open docs/architecture.html` on macOS)
 - [Project graph memory](docs/memory.md)
 - [Self-managing agent teams](docs/team.md)
 - [Roadmap](ROADMAP.md)
@@ -87,4 +89,4 @@ Run `just` to see all commands from the [`justfile`](justfile).
 [rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
 [safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
 [ver-badge]: https://img.shields.io/badge/version-0.1.0-14405f?style=flat-square
-[os-badge]: https://img.shields.io/badge/platform-Linux-28415a?style=flat-square&logo=linux&logoColor=white
+[os-badge]: https://img.shields.io/badge/platform-Linux_%7C_macOS-28415a?style=flat-square

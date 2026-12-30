@@ -26,7 +26,7 @@ date = 2026-12-25
 
 [[security]]
 scope = "host"
-summary = "Mount .git/hooks read-only in bwrap sandbox"
+summary = "Scrub configured key_env variables from non-provider child processes"
 
 [[feat]]
 scope = "core"

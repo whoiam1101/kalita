@@ -12,10 +12,12 @@ Core design invariants live in [DOCTRINE.md](DOCTRINE.md).
   process.
 - **Project-scoped state**: store sessions, caches, project graph memory ([docs/memory.md](docs/memory.md), planned
   outside `kalita-core`), team runs ([docs/team.md](docs/team.md), planned for `v2.0.0`), and agent metadata inside
-  `project/.kalita/`, with `kalita clean` for cleanup. Keep endpoints, `key_env` names, repo trust decisions, and base
-  security policy in user config outside the repository.
-- **Safe defaults**: run in `auto` mode inside a verified offline-by-default sandbox, support `manual` mode via config
-  or CLI, and force `manual` mode under `--no-sandbox`.
+  `project/.kalita/`, with `kalita clean` for cleanup. Keep endpoints, `key_env` names, repo trust decisions, and
+  default policies in user config outside the repository.
+- **Safe defaults**: built for isolated machines (dedicated PC, VM, Docker/Podman container, devcontainer, or CI),
+  Kalita runs in `auto` mode by default with optional `manual` mode via config or CLI, scrubs configured `key_env`
+  variables from all non-provider child processes (`bash`, host `git`, `$EDITOR`, MCP wrappers), and enforces
+  budget/turn caps and external repo trust.
 - **Pure core**: keep [`kalita-core`](crates/kalita-core) free of I/O, clocks, async, and network code across all
   versions.
 
@@ -28,22 +30,19 @@ Pure state machine and contracts in [`kalita-core`](crates/kalita-core).
 - [x] Rent-or-buy context unloading planner (`plan`).
 - [x] Port traits (`Wire`, `Model`, `Executor`) and `Event` stream at 100% line coverage.
 
-## v0.2.0: Sandbox and command runner (next)
+## v0.2.0: Command runner (next)
 
-Build the fail-closed Linux sandbox and `bash` runner in `kalita-host`.
+Build the portable `bash` runner and per-session execution layout in `kalita-host`.
 
-- [ ] Enforce a full Linux `bwrap` profile: `--clearenv` with an env allowlist, `--unshare-pid --proc /proc`,
-  `--unshare-ipc --unshare-uts --unshare-cgroup --unshare-net`, `--new-session --die-with-parent --cap-drop ALL`,
-  private `--tmpfs /tmp`, and a minimal `/etc` allowlist.
-- [ ] Overmount `project/.kalita/` with a read-only stub and bind `.kalita/home` (RW), current `work/` (RW), and
-  `work/out` (RO) via per-session sandbox paths (no hardcoded singleton `.kalita/home` or `work/` layout). Mount
-  `.git` (including worktree `.git` files and submodules, validating `gitdir`/`commondir` targets with `O_NOFOLLOW`)
-  read-only, and support `--ro-bind` project read-only mode at the sandbox layer.
-- [ ] Fail startup if a probe command reads the real `$HOME` path or `/proc/<host-pid>/environ`, accesses `/dev/tty`,
-  or writes outside the workspace.
-- [ ] Implement the `bash` runner: fresh shell per call, closed stdin, no TTY, host pipe into `out: File` with exact
-  `OutputLimit` byte counting, 120 KB command limit, default timeout cap, and process-group kill (SIGTERM, then
-  SIGKILL after 500 ms).
+- [ ] Implement the portable `bash` runner (Linux and macOS): fresh shell per call, closed `stdin`, no TTY, host pipe
+  into `out: File` with exact `OutputLimit` byte counting, 120 KB command limit, default timeout cap, and full
+  process-group teardown (`SIGTERM`, then `SIGKILL` after 500 ms) plus child reaping on every `Executor::run` exit path
+  (normal exit with lingering background processes or open pipes, `OutputLimit`, timeout, and `Cancel`).
+- [ ] Establish per-session `sessions/<id>/home/` and `work/` layout (no hardcoded singleton `.kalita/home` or `work/`),
+  export per-session `$HOME` and `$KALITA_WORK` to child `bash` (so static `Session.system` references
+  `$KALITA_WORK/transcript.json` and `$KALITA_WORK/out/...`), strip configured `key_env` variables from all
+  non-provider host child processes (`bash`, host `git`, `$EDITOR`, MCP wrappers), and enforce `0700`/`0600`
+  permissions on session directories and files.
 
 ## v0.3.0: Journal, memory mirror, and host loop
 
@@ -61,11 +60,12 @@ Finish durable storage and execution orchestration in `kalita-host`.
 
 Establish config trust boundaries in `kalita-host` and build the shared HTTP/SSE transport in `kalita-provider`.
 
-- [ ] Split user config (`~/.config/kalita/`: endpoints, `key_env`, sandbox and network policy, default
-  `auto`/`manual` mode) from project `.kalita/config.toml` (endpoint name, lower limits, `auto` to `manual`; block
-  key redirection, silent local-to-remote endpoint switches, sandbox relaxation, and enabling `auto`).
+- [ ] Split user config (`~/.config/kalita/`: endpoints, `key_env`, default `auto`/`manual` mode, approval rules, and
+  caps) from project `.kalita/config.toml` (endpoint name, lower limits, `auto` to `manual`; block key redirection,
+  silent local-to-remote endpoint switches, raising caps, and enabling `auto`).
 - [ ] Store repo trust outside the repository (`$XDG_STATE_HOME/kalita/`), confirm unfamiliar `.kalita/` directories
-  without auto-resuming foreign sessions or dotfiles, and create `.kalita/.gitignore` (`*`).
+  (`config.toml`, `memory/`, `sessions/`, `teams/`) without auto-resuming foreign sessions or dotfiles — failing closed
+  in non-TTY headless/CI runs — and create `.kalita/.gitignore` (`*`).
 - [ ] Define `Format`, `Decoder`, `Endpoint`, and `Failure` traits in `kalita-provider` and build the shared HTTP/SSE
   `Model` transport with streaming, retries (`Live::Reset`), 200 ms cancellation, and pre-flight context window checks.
 
@@ -76,13 +76,13 @@ Connect all three API families, add base `manual` enforcement, and ship the `kal
 - [ ] Implement `Format` and `Wire` for Anthropic Messages, OpenAI Responses, and Chat Completions, including Claude
   `prefix_mismatch_behavior: "drop_block"` after edits and `portable()` cross-format conversion.
 - [ ] Author the ~200-word system prompt and canonical `bash(command, timeout_s?, label?)` tool schema.
-- [ ] Wrap `Executor` with the base `manual` approval gate (`Exit::Denied` on refusal); fail closed in non-interactive
-  headless runs under `--no-sandbox`.
+- [ ] Wrap `Executor` with the optional `manual` approval gate (`Exit::Denied` on refusal); fail closed in
+  non-interactive headless runs when `manual` approval is requested.
 - [ ] Ship the headless `kalita` CLI and `kalita clean` (`--cache`, `--sessions`, `--all`) with symlink-safe deletion
   and active-session lock checks.
-- [ ] Add a minimal release workflow (SHA-pinned actions, minimal tag-only permissions) publishing Linux tarballs,
-  `SHA256SUMS`, and a fail-closed HTTPS-only `curl` installer (`install.sh`) that verifies SHA-256 checksums in a
-  private `mktemp -d` and atomically installs `kalita` into `~/.local/bin` without overwriting symlinks.
+- [ ] Add a minimal release workflow (SHA-pinned actions, minimal tag-only permissions) publishing Linux and macOS
+  tarballs, `SHA256SUMS`, and a fail-closed HTTPS-only `curl` installer (`install.sh`) that verifies SHA-256 checksums
+  in a private `mktemp -d` and atomically installs `kalita` into `~/.local/bin` without overwriting symlinks.
 
 ## v0.6.0: Project graph memory
 
@@ -91,15 +91,21 @@ Add persistent project-scoped graph memory outside `kalita-core` (design in [doc
 - [ ] Build `kalita-memory` with sharded append-only JSONL (`project/.kalita/memory/events/*.jsonl`), optional
   `snapshot.jsonl` compaction, rebuildable `cache/memory.idx`, and crash-safe fold semantics with an independent schema
   version.
-- [ ] Record deterministic 0-token episodic and file/commit anchor nodes from `journal.jsonl` and git, automatically
-  flagging changed anchors as `[stale]`, with `supersedes` history chains and strict per-node size caps.
-- [ ] Expose a sandbox `kalita-mem` CLI over a `0600` per-session authenticated host Unix-socket broker (working under
-  `--unshare-net` behind the RO `.kalita/` stub, hosted in a short `0700` runtime dir mounted RO inside `bwrap` and
+- [ ] Record deterministic 0-token episodic and file/commit anchor nodes from `journal.jsonl` and git (scrubbing
+  `key_env` and passing `--no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.sshCommand=false -c
+  protocol.ext.allow=never -c gc.auto=0`, `GIT_TERMINAL_PROMPT=0`, and neutralized `filter.*`/`diff.*`/`merge.*`
+  drivers on every host `git` call), automatically flagging changed anchors as `[stale]`, with `supersedes` history
+  chains and strict per-node size caps.
+- [ ] Expose a `kalita-mem` CLI over a `0600` per-session authenticated host Unix-socket broker (hosted in an
+  unguessable `0700` per-session nonce runtime dir with `sun_path <= 103` usable bytes across Linux/macOS, `mkdtemp`
+  fallback scoping `O_NOFOLLOW` to the private `kalita-*` leaf dir and descendants, verifying both peer UID via
+  `SO_PEERCRED` on Linux / `getpeereid`/`LOCAL_PEERCRED` + `LOCAL_PEERPID` on macOS and active `bash` PGID, and
   delegating to a minimal handler trait wired by `kalita` so `kalita-host` stays independent of `kalita-memory`) that
-  rejects write RPCs in `--ro-bind`/`read-only` sessions, resolves
-  `--file`/`anchored_to` strictly inside the project root via component-wise `openat` + `O_NOFOLLOW` (rejecting
-  symlinks, `..`, and `.kalita/`), enforces per-call/per-session write quotas and secret redaction, attaches optional
-  `human: false` retrieval notes atomically alongside human turns (preserving `VERSION = 1` and KV cache), and adds
+  serializes concurrent writes for `v2.0.0`, rejects write RPCs in `ro` sessions/peers, resolves
+  `--file`/`anchored_to` strictly relative to the project root via FD-pinned `openat(O_NOFOLLOW | O_NONBLOCK)` +
+  `fstat(S_ISREG)` with a bounded file-size cap (rejecting `..`, symlinks escaping the root, `.kalita/`, and
+  FIFOs/devices), enforces per-call/per-session write quotas and secret redaction, attaches optional `human: false`
+  retrieval notes atomically alongside human turns (preserving `VERSION = 1` and KV cache), and adds
   `kalita clean --memory`.
 - [ ] Implement pure safe Rust hybrid search (file anchors, BM25/trigrams, 1-2 hop traversal) and ANSI/OSC/C0-sanitized
   terminal visualization via `kalita mem graph` (focused ANSI-16 Unicode trees, graph overview, and safely escaped
@@ -119,28 +125,25 @@ Build `kalita-tui` around one borderless stream in Alternate Screen.
 - [ ] Add multiline input with Bracketed Paste (`CSI ? 2004 h`), grapheme-cluster editing, portable newlines
   (`Shift+Enter` plus `Alt+Enter`/`Ctrl+J`), history, double-`Ctrl+C`, `Ctrl+Z` suspend/resume, `Esc` interrupt, and
   message queueing.
-- [ ] Show a priority-truncated status bar (keeping `--no-sandbox` and `auto`/`manual` on narrow panes), use the
-  terminal ANSI-16 semantic palette for light and dark themes, and support Cyrillic keyboard layouts for shortcuts.
+- [ ] Show a priority-truncated status bar (keeping `auto`/`manual` on narrow panes), use the terminal ANSI-16
+  semantic palette for light and dark themes, and support Cyrillic keyboard layouts for shortcuts.
 
 ## v0.8.0: Operator control and TUI inspection
 
 Give operators direct control over commands, memory, and budgets without adding dashboard panels.
 
-- [ ] Extend the `Executor` approval gate with allow/ask/deny rules and sandbox-backed `--ro-bind` read-only mode.
+- [ ] Extend the `Executor` approval gate with allow/ask/deny rules and read-only broker policy.
 - [ ] Prevent `manual` prompts from stealing typing focus when the input box has text, displaying the full
   ANSI-sanitized command before confirmation.
 - [ ] Render bounded, readable `transcript.json` item diffs in the UI to catch prompt injection in model memory.
 - [ ] View saved `work/out/` files and switch or resume sessions through a compact palette.
-- [ ] Trigger structured `Input::Edit` actions (turn rewind, output unload, or `$EDITOR` handoff) and adjust turn
-  caps, dollar limits, and timeouts from UI and CLI.
+- [ ] Trigger structured `Input::Edit` actions (turn rewind, output unload, or `$EDITOR` handoff with scrubbed
+  `key_env`) and adjust turn caps, dollar limits, and timeouts from UI and CLI.
 
-## v0.9.0: Network proxy, kernel hardening, and benchmarks
+## v0.9.0: Secret redaction and token-economics benchmarks
 
-Extend isolation beyond `bwrap` basics and measure token economics on actual workloads.
+Harden stored session data against secret leaks and measure token economics on actual workloads.
 
-- [ ] Add an optional host HTTP/HTTPS allowlist proxy (extending `v0.2.0` `--unshare-net`) that blocks loopback,
-  RFC1918, link-local, IMDS, and DNS-rebinding targets.
-- [ ] Layer `seccomp` and Landlock restrictions on Linux kernels that support them.
 - [ ] Redact known secrets in tool output, `transcript.json` diffs, and graph memory before persistence or provider
   submission, and enforce `0700`/`0600` permissions on `.kalita/`, `journal.jsonl`, and `.kalita/memory/`.
 - [ ] Benchmark cost and solve rate for model-edited `transcript.json`, `plan` unloading (starting in `count` mode on
@@ -154,15 +157,14 @@ Freeze contracts for the single-agent release.
 - [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION = 1`, `kalita-memory` event
   schema version, and `kalita-core` port traits.
 - [ ] Lock personal/project config schema and CLI flags.
-- [ ] Verify crash recovery, sandbox invariants, and automated PTY/`vt100` TUI stability (resize storms, output
+- [ ] Verify crash recovery, process/runner invariants, and automated PTY/`vt100` TUI stability (resize storms, output
   floods, paste, panic restore) across end-to-end checks.
 
 ## v1.1.0: Distribution, updates, and uninstall
 
 Expand installation and lifecycle tooling after `v1.0.0`.
 
-- [ ] Publish a Homebrew formula (`homebrew-tap`) updated automatically on release tags, with caveats noting system
-  `bubblewrap` setup on Linux.
+- [ ] Publish a Homebrew formula (`homebrew-tap`) updated automatically on release tags.
 - [ ] Publish signed provenance/attestations alongside `SHA256SUMS` and add explicit `kalita update` (pinning
   HTTPS-only official origins independent of `.kalita/config.toml`, rejecting silent downgrades by default, deferring
   package-manager installs such as Homebrew to `brew upgrade`, atomic replacement, and zero silent background updates).
@@ -173,67 +175,47 @@ Expand installation and lifecycle tooling after `v1.0.0`.
 ## v2.0.0: Self-managing agent teams
 
 Scale seamlessly from one agent to a self-managing peer team (`1 -> N -> 1`) without a separate swarm mode or preset
-workflows, while preserving `v1.0.0` single-agent journal recovery and CLI compatibility (design in
+workflows, while preserving `v1.0.0` single-agent journal recovery and CLI compatibility (full specification in
 [docs/team.md](docs/team.md)).
 
 - [ ] Add a pure `kalita-team` crate (depending only on `kalita-core`, zero I/O/clocks/async, `forbid(unsafe_code)`,
   enforced in `scripts/check_repo_rules.py` and `justfile` at 100% line coverage) folding one versioned append-only
-  `project/.kalita/teams/<run-id>/team.jsonl` WAL covering equal-peer lifecycle (`Active`, `Idle`, `Waiting`,
-  `Paused`, `Retired`, `Failed`), FIFO runnable-slot scheduling (`max_active_members`), shared caps and budgets
-  (`max_total_members`, `team_budget_usd` with transient-contention queueing, `team_max_turns`, `team_deadline_s`),
-  durable `PeerMessage` delivery (with delivery watermark/dedup on recovery), deadlock and completion detection, and
-  run-scoped mutable board mutations (`claim`/`note`, `post`, `search`, `edit`, `delete`, atomic `claim` release on
-  `Retired`/`Failed`, safe-Rust lexical search over active entries only, strictly separate from long-term
-  `kalita-memory`).
-- [ ] Extend `kalita-core` minimally (`VERSION = 1 -> 2`, retaining `1..=VERSION` journal replay) for: (a) lossless
-  `Record::Seed` fork initialization from host-validated provider-accepted context (`last_good.unwrap_or(context)`,
-  setting `accepted_edit = edited` and `next = next_ticket`, non-empty pristine-state legality, excluding `tail`,
-  exposing inherited outputs strictly from host `Record::Begin` basenames); (b) `Input::Ran { park: Park::None |
-  IfQuiet | Always }` transitioning cleanly to `Stop::Parked` -> `Idle` without an extra LLM turn (evaluating `inbox`
-  before draining remaining `calls` as `NotRun`); and (c) `has_human_inbox` tracking so `Esc` (`Stop::Interrupted`)
-  never auto-resumes on `human: false` peer messages.
-- [ ] Wire the multi-agent coordinator and broker RPC dispatch in the `kalita` binary (keeping `kalita-host` and
-  `kalita-tui` independent of `kalita-team` and `kalita-memory`) and expose the sandbox `kalita-team` CLI over
-  per-peer `0600` Unix sockets in a short `0700` `$XDG_RUNTIME_DIR` (or `mkdtemp` `0700` fallback) path mounted
-  `--ro-bind` inside `bwrap` (keeping `bash` as the sole API tool and strictly static, byte-identical
-  `Session.system`/`Session.tool` across all peers): `recruit --fork|--fresh [--workspace shared|isolated|ro]`, `wait`,
-  `send` (unifying wake + direct messaging), `retire [--discard]`, `peers`, `board post|search|edit|delete`, and
-  broker-mediated `sync`/`submit`.
-- [ ] Support zero-ceremony `1 -> N -> 1` elasticity: every run starts as one agent (`A1`, anchored in `sessions/<id>/`
-  via staging `team.lock` + atomic `team.ref` without moving open FDs) and may recruit equal peers within user-config
-  caps and policies (`~/.config/kalita/`; project `.kalita/config.toml` may only tighten caps or set
-  `max_total_members = 1`), keeping `shared` + `ro` and `isolated` + `ro` writer topologies mutually exclusive per run;
-  enforce monotonic privileges (`ro` peers cannot recruit `rw`, write `kalita-memory`, run `submit`, post `claim`, or
-  edit/delete other peers' board notes); run `--workspace isolated` worktrees (deferred past `A1`'s recruiting `bash`
-  via `IsolatedInit`, mounted at `Session.root`, rejecting dirty `retire` without `--discard`) via hardened hook-free,
-  filter-free host git plumbing (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `--no-checkout`, local config
-  and `extensions.worktreeConfig`/`config.worktree` denylist, unconditional `.kalita/` exclusion,
-  symlink/gitlink/attribute rejection), outputting the integrated result on a clean `kalita/team-<run>` branch without
-  mutating `project/`.
-- [ ] Enforce fail-closed security, caching, and crash recovery: forbid recruiting under `--no-sandbox`; require
-  `$XDG_STATE_HOME/kalita/` trust confirmation for unfamiliar `.kalita/teams/`; enforce `manual`/`allow`/`ask`/`deny`
-  inside the broker RPC handler (failing closed in headless non-TTY runs); enforce `0700`/`0600` permissions,
-  `O_CLOEXEC`, payload/board/`send`/`inbox`/worktree DoS caps, secret redaction (including DMs and commit titles), and
-  ANSI/OSC/C0 sanitization; gate pre-wake `plan(..., cold = true)` on `Endpoint.price` and `Endpoint.unload`; commit
-  `Waiting`/`Retired` and claim release only after `Executor::run` exits cleanly; use WAL records for `recruit` and
-  `submit` under `kill -9`; and add `kalita clean --teams` with `LOCK_NB`.
-- [ ] Extend `kalita-tui` over an outer UI envelope with a status-bar team summary (shown only when `N > 1`), compact
-  peer switcher preserving per-peer draft/scroll state with background render throttling, ANSI/OSC/C0-sanitized board
-  inspector, and a non-intrusive `manual` approval queue for commands and broker-gated `recruit`/`submit` calls;
-  define deterministic headless CLI output (`stderr` `[peer:<id>]` events, `stdout` final answer) and exit codes.
+  `project/.kalita/teams/<run-id>/team.jsonl` WAL for peer lifecycle, FIFO slot scheduling, shared caps/budgets,
+  durable `PeerMessage` delivery, deterministic deadlock/completion detection, and the run-scoped mutable `claim`/`note`
+  board (strictly separate from long-term `kalita-memory`).
+- [ ] Extend `kalita-core` minimally (`VERSION = 1 -> 2`, retaining `1..=VERSION` journal replay with monotonic
+  upgrades and v1 record guards) for lossless `Record::Seed` fork initialization, `Input::Ran { park }` (`Stop::Parked`
+  without an extra LLM turn, `Esc` taking precedence), `has_human_inbox` `Esc` protection, and a team-neutral pre-`Ask`
+  hold (`hold_ask` + `Input::Admit`) so finished commands commit durably before budget/slot admission.
+- [ ] Wire the multi-agent coordinator, budget/turn admission, and broker RPC dispatch in the `kalita` binary (keeping
+  `kalita-host` and `kalita-tui` independent of `kalita-team` and `kalita-memory`), exposing the `kalita-team` CLI over
+  per-peer `0700`/`0600` Unix sockets in unguessable nonce dirs (`<short-run>/<peer-nonce>/broker.sock`,
+  `sun_path <= 103` usable bytes across Linux/macOS, verifying peer UID + active `bash` PGID) while keeping `bash` as
+  the sole API tool and byte-identical static `Session.system`/`Session.tool`.
+- [ ] Support zero-ceremony `1 -> N -> 1` elasticity from anchored `A1` (`sessions/<id>/` + atomic `team.ref`),
+  user-config caps and policies (`.kalita/config.toml` may only tighten), mutually exclusive `shared` + `ro` and
+  `isolated` + `ro` writer modes, monotonic `ro` privileges, and `--workspace isolated` worktrees over defensive host
+  `git worktree` calls (scrubbed `key_env`, `GIT_TERMINAL_PROMPT=0`, `--no-pager -c core.hooksPath=/dev/null -c
+  core.fsmonitor=false -c core.sshCommand=false -c protocol.ext.allow=never -c gc.auto=0`, neutralized
+  `filter.*`/`diff.*`/`merge.*` drivers, deferred `IsolatedInit`, strict fast-forward CAS `submit` scanning committed
+  snapshot blobs, 3-way `sync` with `pre_sync_tree`, and clean `kalita/team-<run>` branch output without mutating
+  `project/`).
+- [ ] Enforce policy, KV-cache discipline, and `kill -9` recovery: require `$XDG_STATE_HOME/kalita/` trust confirmation
+  for unfamiliar `.kalita/teams/` (failing closed in non-TTY headless/CI runs); enforce `manual`/`allow`/`ask`/`deny`
+  inside the broker tied to `(peer_id, ticket)` (failing closed without a TTY); apply DoS caps, secret redaction,
+  ANSI/OSC/C0 sanitization, and `Endpoint.price`/`unload`-gated `plan(cold = true)`; reconcile dual-WAL side effects
+  and `RunPaused` on recovery; and add `kalita clean --teams` with `LOCK_NB` and Kalita-only worktree pruning.
+- [ ] Define and render `UiEvent` inside `kalita-tui` (wrapping `kalita_core::Event` plus team display DTOs, zero
+  dependency on `kalita-team` or `kalita-host`) with a status-bar team summary for `N > 1`, compact peer switcher with
+  background throttling, sanitized board inspector, and non-intrusive `manual` approval queue for commands and
+  `recruit`/`submit`; define deterministic headless CLI `stderr`/`stdout` output and exit codes.
 - [ ] Verify `v2.0.0` with deterministic property tests (`kalita-team` and `kalita-core` v1/v2), `kill -9` WAL fault
-  injection across `1 -> 2` promotion, `IsolatedInit`, `recruit`, and `submit`, negative security tests (broker RPC
-  bypass, hostile `.git/config`/`config.worktree`, symlink escapes, `Seed` output-path smuggling, `ro` escalation,
-  `--no-sandbox`, cap raising, unfamiliar `.kalita/teams/`), and automated PTY/`vt100` multi-peer TUI
-  flood/focus/sanitization tests.
+  injection, policy and workspace e2e tests (unguessable `<peer-nonce>/broker.sock` + portable UID/PGID auth, broker
+  `manual`/headless `Denied`, `ro` escalation refusal, cap-raising refusal, unfamiliar `.kalita/teams/`, `0700`/`0600`
+  permissions, `--scope` path-escape refusal, WAL/`submit` secret redaction, settled `Seed` `work/out/` copying, strict
+  fast-forward CAS `submit`/`sync`), and automated PTY/`vt100` multi-peer TUI flood/focus/sanitization tests.
 
-## v2.1.0: Container executor
-
-Support container-backed execution over the same `Executor` contract for platforms without `bwrap`.
-
-- [ ] Implement a `docker`/OCI `Executor` backend for container isolation and platforms without `bwrap`.
-
-## v2.2.0: Skills and ecosystem standards
+## v2.1.0: Skills and ecosystem standards
 
 Adopt agent standards last, as outer-layer files and tools outside `kalita-core`.
 
@@ -241,6 +223,6 @@ Adopt agent standards last, as outer-layer files and tools outside `kalita-core`
   trust, leaving `Session.system` unchanged.
 - [ ] Load `SKILL.md` skills and helper scripts on demand from user or project directories in separate namespaces (no
   shadowing of user skills), leaving the base system prompt unchanged.
-- [ ] Restrict MCP server definitions to user config and connect them via host proxies or CLI wrappers with explicit
-  per-server/per-tool approval (not inheriting `bash` `auto`) and output caps.
+- [ ] Restrict MCP server definitions to user config and connect them via host proxies or CLI wrappers (scrubbing
+  configured `key_env`) with explicit per-server/per-tool approval (not inheriting `bash` `auto`) and output caps.
 - [ ] Expose structured JSON event streams and editor/CI adapters (such as ACP) over stdio or `0600` Unix sockets.

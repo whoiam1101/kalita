@@ -70,7 +70,7 @@ the `v` prefix). Bump `Cargo.toml` on release tags rather than per commit:
 
 - **`X` (MAJOR)**: architecture generation or incompatible change to `journal.jsonl` (`VERSION`), `kalita-core` ports,
   config schema, or CLI behavior. `0` marks pre-release development before freezing `v1.0.0`.
-- **`Y` (MINOR)**: new [roadmap](ROADMAP.md) milestone while `X = 0` (such as `v0.1.0` core, `v0.2.0` sandbox), or a
+- **`Y` (MINOR)**: new [roadmap](ROADMAP.md) milestone while `X = 0` (such as `v0.1.0` core, `v0.2.0` runner), or a
   backward-compatible feature when `X >= 1`. Resets `Z` to `0`.
 - **`Z` (PATCH)**: bug fixes, security patches, internal refactors, or docs changes with no new features and no
   breaking changes.

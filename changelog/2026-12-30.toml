@@ -1,6 +1,14 @@
 schema = 1
 date = 2026-12-30
 
+[[refactor]]
+scope = "core"
+summary = "Remove Event::Sandbox from kalita-core under external-isolation model"
+breaking = true
+details = [
+  "Remove the unused Sandbox(bool) variant from Event in crates/kalita-core/src/ports.rs now that Kalita assumes external machine isolation and embeds no OS sandbox.",
+]
+
 [[docs]]
 scope = "docs"
 summary = "Design seamless self-managing agent teams (SMAT) into doctrine and roadmap"
@@ -9,4 +17,14 @@ details = [
   "Add docs/team.md and docs/team.ru.md specifying zero-ceremony 1 -> N -> 1 Self-Managing Agent Teams (SMAT) over one bash tool with unified send/wake, simplified claim/note board, pure kalita-team single-WAL fold, minimal v2.0.0 kalita-core extensions, branch-output isolated worktrees, broker-enforced policy gates, and verification tests.",
   "Update ROADMAP.md, ROADMAP.ru.md, docs/memory.md, docs/memory.ru.md, docs/architecture.html, README.md, and README.ru.md to align v0.2.0-v0.9.0 interfaces without premature scaffolding and replace v2.0.0 hierarchical subagents with SMAT.",
   "Trim roadmap scope: drop experimental v0.9.0 bash DAG evaluation (freezing v1.0.0 journal.jsonl at VERSION = 1), interactive TUI memory browser, optional semantic embeddings (renumbering distribution to v1.1.0), and stateful IPython executor.",
+]
+
+[[docs]]
+scope = "docs"
+summary = "Specialize Kalita for externally isolated machines and drop embedded OS sandbox"
+details = [
+  "Amend DOCTRINE.md and DOCTRINE.ru.md (#6, #12, #13) to assume external machine isolation (dedicated PC, VM, or container) with no embedded OS sandbox, default to auto mode, and focus operator safeguards on spend/turn caps, scrubbing configured API keys from non-provider child processes, unfamiliar .kalita/ confirmation, and optional manual approval.",
+  "Drop embedded bwrap, seccomp, Landlock, HTTP allowlist proxy, and docker-executor plans across ROADMAP.md, ROADMAP.ru.md, docs/architecture.html, docs/memory.md, docs/memory.ru.md, docs/team.md, and docs/team.ru.md, and redesign docs/architecture.html with a minimalist layout.",
+  "Refine SMAT and host specs for portable Linux/macOS Unix-socket peer credentials and PGID verification, unguessable per-peer socket dirs within the 104-byte sun_path limit, $KALITA_WORK, kalita-tui UiEvent ownership, and standard disciplined git worktree subprocesses with defensive CLI flags.",
+  "Update README.md, README.ru.md, CONTRIBUTING.md, changelog/README.md, justfile, and .agents/skills/dev-workflow/references/review-axes.md for Linux/macOS support, isolated-machine positioning, and the revised Security and Isolation review rubric.",
 ]
