@@ -36,3 +36,10 @@ details = [
   "Add docs/tui.md, docs/tui.ru.md, and docs/tui-preview.html covering the kalita-tui stack (ratatui, crossterm, rustix, pulldown-cmark), staged UiEvent/UiAction contracts, true 0 FPS idle loop, stateful kalita_core::sanitize ECMA-48/BiDi filtering, non-stealing manual approval queue with WYSIWYG escaping, changed-files diff inspector, 1 -> N -> 1 team monitoring, headless CLI exit codes, and three-tier test matrix.",
   "Link docs/tui*.md and docs/tui-preview.html from README.md, README.ru.md, ROADMAP.md, and ROADMAP.ru.md, adding the v0.8.0 changed-files diff inspector bullet.",
 ]
+
+[[chore]]
+scope = "repo"
+summary = "Expand .gitignore for Rust, Python hooks, caches, local scratch, editors, and OS files"
+details = [
+  "Cover Cargo build and coverage artifacts (keeping Cargo.lock tracked), .kalita/ state, /tmp/ and patch/log scratch files, Python hook caches, .rumdl_cache/, .env files, IDE configs, and Linux/macOS/Windows metadata.",
+]

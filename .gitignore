@@ -1,2 +1,58 @@
-/target
-/.kalita
+# Rust / Cargo (Cargo.lock is intentionally tracked for --locked builds)
+/target/
+**/*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+/lcov.info
+/cobertura.xml
+
+# Kalita local state and scratch files
+.kalita/
+/tmp/
+*.tmp
+*.bak
+*.orig
+*.rej
+*.log
+
+# Python (repo hooks and helper scripts)
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Tooling and linter caches
+.rumdl_cache/
+.direnv/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.iml
+.zed/
+.helix/
+*.swp
+*.swo
+*.swn
+*~
+\#*\#
+.#*
+
+# OS artifacts
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Trash-*
+.directory
+Thumbs.db
+ehthumbs.db
+Desktop.ini
