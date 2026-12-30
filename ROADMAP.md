@@ -44,19 +44,19 @@ Build the portable `bash` runner and per-session execution layout in `kalita-hos
   non-provider host child processes (`bash`, host `git`, `$EDITOR`, MCP wrappers), and enforce `0700`/`0600`
   permissions on session directories and files.
 
-## v0.3.0: Journal, memory mirror, and host loop (next)
+## v0.3.0: Journal, memory mirror, and host loop (done)
 
 Finish durable storage and execution orchestration in `kalita-host`.
 
-- [ ] Implement append-only `journal.jsonl` with atomic batch writes, chained checksums, single-process lock,
+- [x] Implement append-only `journal.jsonl` with atomic batch writes, chained checksums, single-process lock,
   torn-line truncation, and corruption errors reporting the failing line number.
-- [ ] Open `transcript.json` with `openat` + `O_NOFOLLOW` on read and write, enforce size and depth caps, return
+- [x] Open `transcript.json` with `openat` + `O_NOFOLLOW` on read and write, enforce size and depth caps, return
   rejection reasons when deleted or invalid, and block forged `user`-role edits in `auto` mode.
-- [ ] Drive the host loop: handle `Stop::Overflow` fallback unloading, apply `plan` unloading while idle, report
+- [x] Drive the host loop: handle `Stop::Overflow` fallback unloading, apply `plan` unloading while idle, report
   moved project roots via `Record::Open`, and emit `Event::Problem` on unexpected cache misses (`State.missed`).
-- [ ] Stress-test the host loop with a fake model under random `kill -9`.
+- [x] Stress-test the host loop with a fake model under random `kill -9`.
 
-## v0.4.0: Config trust and API transport
+## v0.4.0: Config trust and API transport (next)
 
 Establish config trust boundaries in `kalita-host` and build the shared HTTP/SSE transport in `kalita-provider`.
 

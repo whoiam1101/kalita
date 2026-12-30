@@ -34,6 +34,14 @@ details = [
   "Use checked_add in State::is_legal for Record::Edit head + tail validation so crafted journals return Err(Illegal) instead of panicking.",
 ]
 
+[[fix]]
+scope = "host"
+summary = "Guard stale transcript mirrors and enforce symmetric WAL and mirror write caps"
+details = [
+  "Track mirror_synced on Host and enforce byte-size and nesting-depth caps in TranscriptMirror::write so mirror write failures never delete context or trigger false edit rejections.",
+  "Enforce MAX_JOURNAL_LINE_BYTES symmetrically in Journal::append before writing, drop unused direct serde dependency in kalita-host, and add uncoordinated random-timing SIGKILL stress tests.",
+]
+
 [[refactor]]
 scope = "core"
 summary = "Remove Event::Sandbox from kalita-core under external-isolation model"
