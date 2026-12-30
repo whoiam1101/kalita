@@ -6,7 +6,10 @@
 use kalita_host::{ensure_kalita_gitignore, validate_session_id};
 use rustix::{
     fd::{AsFd, BorrowedFd, OwnedFd},
-    fs::{AtFlags, CWD, FileType, Mode, OFlags, fchmod, fstat, fsync, mkdirat, openat, statat},
+    fs::{
+        AtFlags, CWD, FileType, Mode, OFlags, fchmod, fstat, fsync, mkdirat, openat, statat,
+        unlinkat,
+    },
     io::{Errno, retry_on_intr},
 };
 use std::{
@@ -73,6 +76,14 @@ pub fn create_fresh_kalita_dir(project_root: &Path) -> Result<FreshKalitaOutcome
     retry_on_intr(|| fsync(root_fd.as_fd()))
         .map_err(|err| format!("failed to fsync project root: {}", io::Error::from(err)))?;
     Ok(FreshKalitaOutcome::Created)
+}
+
+/// Best-effort removal of an empty `<project_root>/.kalita` directory created
+/// during startup if persisting repository trust fails immediately afterward.
+pub fn remove_empty_kalita_dir(project_root: &Path) {
+    if let Ok(root_fd) = open_dir(CWD, project_root, "project root") {
+        let _ = retry_on_intr(|| unlinkat(root_fd.as_fd(), ".kalita", AtFlags::REMOVEDIR));
+    }
 }
 
 /// Verify without following symlinks that `<project_root>/.kalita/sessions/<id>/journal.jsonl`

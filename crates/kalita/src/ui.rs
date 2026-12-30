@@ -265,6 +265,7 @@ pub struct RunObserver {
     last_reply_text: Option<String>,
     last_stop: Option<Stop>,
     saw_denied: bool,
+    saw_unknown_command: bool,
     crash_recovered: bool,
 }
 
@@ -289,6 +290,11 @@ impl RunObserver {
     #[must_use]
     pub const fn crash_recovered(&self) -> bool {
         self.crash_recovered
+    }
+
+    #[must_use]
+    pub const fn saw_unknown_command(&self) -> bool {
+        self.saw_unknown_command
     }
 
     /// Observe one [`Event`] from `Host::open` or `Host::run_user`.
@@ -322,6 +328,9 @@ impl RunObserver {
             Record::End { status, .. } => {
                 if status == RunStatus::Denied {
                     self.saw_denied = true;
+                }
+                if status == RunStatus::Unknown {
+                    self.saw_unknown_command = true;
                 }
                 write_status(&format!("[end] {}", run_status_label(status)));
             }
@@ -397,90 +406,4 @@ const fn stop_label(why: Stop) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{error::Error, fs::File, sync::Arc, time::Duration};
-
-    fn pipe_with(bytes: &[u8]) -> Result<rustix::fd::OwnedFd, Box<dyn Error>> {
-        let (r, w) = rustix::pipe::pipe()?;
-        let mut writer = File::from(w);
-        writer.write_all(bytes)?;
-        drop(writer);
-        Ok(r)
-    }
-
-    #[test]
-    fn tty_approver_renders_hidden_chars_and_handles_all_decisions() -> Result<(), Box<dyn Error>> {
-        let req = ApprovalRequest::new("echo \x1b[31mhi\u{202e}", Duration::from_secs(30));
-        assert!(req.hidden_chars);
-        let cancel = Arc::new(AtomicBool::new(false));
-
-        // Explicit yes -> Allow and WYSIWYG prompt rendered with warning.
-        let mut err_buf = Vec::new();
-        let in_yes = pipe_with(b"yes\n")?;
-        let allow = TtyApprover::approve_with_io(&req, &cancel, in_yes.as_fd(), &mut err_buf);
-        assert_eq!(allow, ApprovalDecision::Allow);
-        let prompt = String::from_utf8(err_buf)?;
-        assert!(prompt.contains(HIDDEN_CHARS_WARNING));
-        assert!(prompt.contains(&req.display_command));
-        assert!(!prompt.contains('\x1b'));
-        assert!(!prompt.contains('\u{202e}'));
-
-        // EOF, invalid input, oversized (>4 KiB), and pre-cancelled all deny fail-closed.
-        let in_eof = pipe_with(b"")?;
-        assert!(matches!(
-            TtyApprover::approve_with_io(&req, &cancel, in_eof.as_fd(), &mut Vec::new()),
-            ApprovalDecision::Deny(_)
-        ));
-        let in_bad = pipe_with(b"maybe\n")?;
-        assert!(matches!(
-            TtyApprover::approve_with_io(&req, &cancel, in_bad.as_fd(), &mut Vec::new()),
-            ApprovalDecision::Deny(_)
-        ));
-        let oversized = vec![b'y'; MAX_PROMPT_LINE_BYTES + 16];
-        let in_big = pipe_with(&oversized)?;
-        assert!(matches!(
-            TtyApprover::approve_with_io(&req, &cancel, in_big.as_fd(), &mut Vec::new()),
-            ApprovalDecision::Deny(msg) if msg.contains("maximum length")
-        ));
-
-        // Unblocks promptly when cancel flag is set on an open idle pipe.
-        let (r_idle, _w_idle) = rustix::pipe::pipe()?;
-        let cancel_now = Arc::new(AtomicBool::new(true));
-        assert!(matches!(
-            TtyApprover::approve_with_io(&req, &cancel_now, r_idle.as_fd(), &mut Vec::new()),
-            ApprovalDecision::Deny(msg) if msg == "interrupted"
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn write_answer_sanitizes_tty_and_preserves_raw_piped_bytes() -> Result<(), Box<dyn Error>> {
-        let raw = "\x1b[31mred\x1b[0m\t\u{202e}ok";
-
-        let mut tty_out = Vec::new();
-        write_answer_to(&mut tty_out, raw, true)?;
-        assert_eq!(String::from_utf8(tty_out)?, "red    ok\n");
-
-        let mut pipe_out = Vec::new();
-        write_answer_to(&mut pipe_out, raw, false)?;
-        assert_eq!(String::from_utf8(pipe_out)?, format!("{raw}\n"));
-        Ok(())
-    }
-
-    #[test]
-    fn prompt_trust_aborts_on_oversized_or_eof_input() -> Result<(), Box<dyn Error>> {
-        let info = UnfamiliarKalita::default();
-        let in_big = pipe_with(&vec![b'p'; MAX_PROMPT_LINE_BYTES + 8])?;
-        assert_eq!(
-            prompt_trust_with_io(&info, in_big.as_fd(), &mut Vec::new(), None),
-            TrustDecision::Abort
-        );
-        let in_eof = pipe_with(b"")?;
-        assert_eq!(
-            prompt_trust_with_io(&info, in_eof.as_fd(), &mut Vec::new(), None),
-            TrustDecision::Abort
-        );
-        Ok(())
-    }
-}
+mod tests;

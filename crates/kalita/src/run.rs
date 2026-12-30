@@ -8,7 +8,8 @@ use crate::{
     cli::{RunOptions, SessionArg},
     session_fs::{
         FreshKalitaOutcome, create_fresh_kalita_dir, ensure_resume_session_exists,
-        reserve_generated_session_dir, reserve_new_session_dir, resolve_project_root,
+        remove_empty_kalita_dir, reserve_generated_session_dir, reserve_new_session_dir,
+        resolve_project_root,
     },
     signal::SigintGuard,
     ui::{
@@ -135,7 +136,12 @@ pub fn execute(mut opts: RunOptions) -> u8 {
 
     // Doctrine #10: report crash recovery instead of continuing with a new turn automatically.
     if observer.crash_recovered() {
-        ui::write_status("session recovered from crash; last command status is unknown");
+        let msg = if observer.saw_unknown_command() {
+            "session recovered from crash; last command status is unknown"
+        } else {
+            "session recovered from crash"
+        };
+        ui::write_status(msg);
         return EXIT_CRASH;
     }
 
@@ -168,6 +174,7 @@ fn establish_fresh_kalita(
     match create_fresh_kalita_dir(project_root) {
         Ok(FreshKalitaOutcome::Created) => {
             if let Err(err) = trust_store.record(project_root) {
+                remove_empty_kalita_dir(project_root);
                 ui::write_error(&format!("failed to record repository trust: {err}"));
                 return Err(EXIT_ERROR);
             }
