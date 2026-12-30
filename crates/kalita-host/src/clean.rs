@@ -234,8 +234,12 @@ fn clean_sessions(
             remove_dir_contents(entry_fd.as_fd(), &child_path, 0, Some(LOCK_FILE_CSTR))
         {
             cleanup_created_lock(entry_fd.as_fd(), lock.created);
-            drop(lock.fd);
             drop(entry_fd);
+            drop(lock.fd);
+            if is_dir_not_empty(&err) {
+                report.skipped_active_sessions.push(display_name);
+                continue;
+            }
             return Err(err);
         }
 
@@ -288,6 +292,17 @@ fn finish_session_removal(
         }
         Err(err) => Err(io_err(child_path, err)),
     }
+}
+
+fn is_dir_not_empty(err: &CleanError) -> bool {
+    matches!(
+        err,
+        CleanError::Io { source, .. }
+            if matches!(
+                Errno::from_io_error(source),
+                Some(Errno::NOTEMPTY | Errno::EXIST)
+            )
+    )
 }
 
 fn cleanup_created_lock(session_fd: BorrowedFd<'_>, created: bool) {
@@ -345,6 +360,14 @@ mod tests {
         );
         assert!(raced_path.is_dir());
         assert_eq!(fs::read(&recreated_lock)?, b"recreated-by-concurrent-open");
+
+        assert!(is_dir_not_empty(&io_err(&raced_path, Errno::NOTEMPTY)));
+        assert!(is_dir_not_empty(&io_err(&raced_path, Errno::EXIST)));
+        assert!(!is_dir_not_empty(&io_err(&raced_path, Errno::ACCESS)));
+        assert!(!is_dir_not_empty(&CleanError::TooDeep {
+            path: raced_path,
+            max_depth: MAX_CLEAN_DEPTH,
+        }));
         Ok(())
     }
 }

@@ -3,7 +3,8 @@
  * teardown ordering and cleanup on partial failure, `CleanError::Display`
  * terminal sanitization, directory `session.lock` rejection, invalid
  * `project_root` errors, read-only (`0400`/`0500`) file and subdirectory
- * handling, and non-UTF-8 Unix filenames.
+ * handling, concurrent `Journal::open` / `clean_project` races, and non-UTF-8
+ * Unix filenames.
  */
 use kalita_host::{
     CleanError, CleanOptions, CleanReport, Journal, MAX_CLEAN_DEPTH, SessionLayout, clean_project,
@@ -268,6 +269,33 @@ fn read_only_files_and_subdirs_clean_cleanly_while_readonly_session_without_lock
     Ok(())
 }
 
+/// RAII guard that stops and joins a background worker thread even on early exit.
+struct WorkerGuard {
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl WorkerGuard {
+    fn join(mut self) -> TestResult {
+        self.stop.store(true, Ordering::Release);
+        if let Some(handle) = self.handle.take()
+            && handle.join().is_err()
+        {
+            return Err("opener thread panicked".into());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 #[test]
 fn concurrent_journal_open_and_clean_project_tolerates_races_and_cleans_siblings() -> TestResult {
     let dir = tempdir()?;
@@ -276,13 +304,16 @@ fn concurrent_journal_open_and_clean_project_tolerates_races_and_cleans_siblings
     let stop_worker = Arc::clone(&stop);
     let worker_root = root.clone();
 
-    let opener = thread::spawn(move || {
-        while !stop_worker.load(Ordering::Acquire) {
-            if let Ok(layout) = SessionLayout::prepare(&worker_root, "sess_raced") {
-                let _ = Journal::open(&layout);
+    let opener = WorkerGuard {
+        stop,
+        handle: Some(thread::spawn(move || {
+            while !stop_worker.load(Ordering::Acquire) {
+                if let Ok(layout) = SessionLayout::prepare(&worker_root, "sess_raced") {
+                    let _ = Journal::open(&layout);
+                }
             }
-        }
-    });
+        })),
+    };
 
     for i in 0..25 {
         let sibling = format!("sess_idle_{i}");
@@ -300,9 +331,7 @@ fn concurrent_journal_open_and_clean_project_tolerates_races_and_cleans_siblings
         );
     }
 
-    stop.store(true, Ordering::Release);
-    opener.join().expect("opener thread joined");
-    Ok(())
+    opener.join()
 }
 
 #[cfg(target_os = "linux")]
