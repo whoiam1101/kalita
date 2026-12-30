@@ -23,9 +23,11 @@ English | [Русский](README.ru.md)
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: the core and host execution
 engine are ready.
 
-> **Inspired by [Freehand](https://arxiv.org/abs/2612.02442):** one `bash` tool, own memory, and a meter instead of
-> dozens of tools and fixed workflows. Built for isolated machines (dedicated PC, VM, or Docker), Kalita adds a
-> crash-safe journal, cache-aware unloading, and budget and process discipline on top.
+> **Inspired by [Freehand](https://arxiv.org/abs/2612.02442) and [SMAT](https://arxiv.org/abs/2612.34628):** one `bash`
+> tool, own memory, and a meter instead of dozens of tools and fixed workflows, plus
+> [self-managing teams](docs/team.md) of equal peers that organize themselves over a shared mutable board. Built for
+> isolated machines (dedicated PC, VM, or Docker), Kalita adds a crash-safe journal, cache-aware unloading, and budget
+> and process discipline on top.
 
 ## The name
 

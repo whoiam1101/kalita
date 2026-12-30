@@ -78,6 +78,13 @@ details = [
   "Link docs/tui*.md and docs/tui-preview.html from README.md, README.ru.md, ROADMAP.md, and ROADMAP.ru.md, adding the v0.8.0 changed-files diff inspector bullet.",
 ]
 
+[[docs]]
+scope = "docs"
+summary = "Highlight SMAT inspiration alongside Freehand in README files"
+details = [
+  "Add SMAT (arXiv:2612.34628) alongside Freehand in the top inspiration callout of README.md and README.ru.md, linking to docs/team.md and docs/team.ru.md.",
+]
+
 [[chore]]
 scope = "repo"
 summary = "Expand .gitignore for Rust, Python hooks, caches, local scratch, editors, and OS files"
