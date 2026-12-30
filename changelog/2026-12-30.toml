@@ -18,6 +18,15 @@ details = [
   "Implement work/transcript.json atomic renameat writes and O_NOFOLLOW regular-file reads enforcing byte size and iterative O(1)-stack JSON depth caps, factual rejection reasons, and auto-mode blocking of forged user, system, and developer role edits.",
 ]
 
+[[feat]]
+scope = "host"
+summary = "Add kalita-host execution loop, context unloading, and kill -9 stress tests"
+details = [
+  "Implement Host driving kalita_core::Core, Journal, TranscriptMirror, Model, and Executor with write-before-act durability, fail-closed poisoning on WAL/worker faults, non-fatal transcript mirror recovery, moved-root and model-change Record::Open updates, cache-miss Event::Problem alerts, and mid-turn cancellation.",
+  "Add pure-fold UnloadTracker supporting Stop::Overflow fallback unloading and idle/cold-cache plan() unloading (Off, Count, Apply) while protecting the last three outputs, model edits, and Unknown/Denied results.",
+  "Add deterministic multi-iteration SIGKILL stress tests verifying lock release, torn-tail recovery, zero side-effect command re-execution, and SHA-256 journal integrity.",
+]
+
 [[refactor]]
 scope = "core"
 summary = "Remove Event::Sandbox from kalita-core under external-isolation model"
