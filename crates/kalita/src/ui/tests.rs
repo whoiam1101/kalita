@@ -149,11 +149,26 @@ fn prompt_trust_covers_all_choices_and_sanitizes_unfamiliar_output() -> Result<(
         assert!(!rendered.contains('\x07'));
         assert!(!rendered.contains('\u{202e}'));
         assert!(!rendered.contains("52;c;AAAA"));
+        assert!(rendered.contains("repo_red_spoof"), "rendered: {rendered}");
+        assert!(rendered.contains("badname"), "rendered: {rendered}");
     }
 
     let in_big = pipe_with(&vec![b'p'; MAX_PROMPT_LINE_BYTES + 8])?;
     assert_eq!(
         prompt_trust_with_io(&info, in_big.as_fd(), &mut Vec::new(), None),
+        TrustDecision::Abort
+    );
+
+    // Invalid UTF-8 and cancellation both fail closed to `Abort`.
+    let in_bad_utf8 = pipe_with(&[0xff, 0xfe, b'\n'])?;
+    assert_eq!(
+        prompt_trust_with_io(&info, in_bad_utf8.as_fd(), &mut Vec::new(), None),
+        TrustDecision::Abort
+    );
+    let (r_idle, _w_idle) = rustix::pipe::pipe()?;
+    let cancel_now = AtomicBool::new(true);
+    assert_eq!(
+        prompt_trust_with_io(&info, r_idle.as_fd(), &mut Vec::new(), Some(&cancel_now)),
         TrustDecision::Abort
     );
     Ok(())

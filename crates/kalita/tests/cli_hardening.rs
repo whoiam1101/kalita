@@ -236,3 +236,26 @@ fn resume_crashed_session_with_prompt_reports_crash_then_allows_followup()
     assert_eq!(srv.finish().len(), 1);
     Ok(())
 }
+
+#[test]
+fn failed_fresh_trust_record_rolls_back_empty_kalita_dir() -> Result<(), Box<dyn Error>> {
+    let env = TestEnv::new()?;
+    let srv = MockServer::start(vec![])?;
+    env.write_user_config(&format_user_config("anthropic", srv.base_url(), ""))?;
+
+    // Point `XDG_STATE_HOME` to a regular file so `trust_store.record` fails even under UID 0.
+    let state_blocker = env.xdg_state.join("not_a_dir");
+    fs::write(&state_blocker, b"blocker")?;
+    let state_str = state_blocker.to_string_lossy().into_owned();
+
+    let out = env.run_kalita(&["hello"], None, &[("XDG_STATE_HOME", &state_str)])?;
+    assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr_str(&out));
+    assert!(
+        stderr_str(&out).contains("failed to record repository trust"),
+        "stderr: {}",
+        stderr_str(&out)
+    );
+    assert!(!env.project.join(".kalita").exists());
+    assert_eq!(srv.finish().len(), 0);
+    Ok(())
+}

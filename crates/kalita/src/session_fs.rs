@@ -409,4 +409,26 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn remove_empty_kalita_dir_removes_empty_and_preserves_non_empty() -> Result<(), Box<dyn Error>>
+    {
+        let dir = TempDir::new()?;
+        assert_eq!(
+            create_fresh_kalita_dir(dir.path())?,
+            FreshKalitaOutcome::Created
+        );
+        assert!(dir.path().join(".kalita").is_dir());
+        remove_empty_kalita_dir(dir.path());
+        assert!(!dir.path().join(".kalita").exists());
+
+        assert_eq!(
+            create_fresh_kalita_dir(dir.path())?,
+            FreshKalitaOutcome::Created
+        );
+        fs::write(dir.path().join(".kalita/keep.txt"), b"keep")?;
+        remove_empty_kalita_dir(dir.path());
+        assert!(dir.path().join(".kalita/keep.txt").exists());
+        Ok(())
+    }
 }
