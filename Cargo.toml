@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
 tempfile = "3"
+toml = "1"
+url = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

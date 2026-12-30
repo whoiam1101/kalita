@@ -27,6 +27,15 @@ details = [
   "Add deterministic multi-iteration SIGKILL stress tests verifying lock release, torn-tail recovery, zero side-effect command re-execution, and SHA-256 journal integrity.",
 ]
 
+[[feat]]
+scope = "host"
+summary = "Add user/project config trust boundaries, repo trust store, and .kalita/.gitignore"
+details = [
+  "Split ~/.config/kalita/config.toml from restricted project .kalita/config.toml (deny_unknown_fields), blocking key redirection, silent local/unset-to-remote endpoint switches, cap raising, manual-to-auto weakening, WHATWG URL differentials, and non-finite/datetime extra values.",
+  "Add symlink-safe $XDG_STATE_HOME/kalita/trusted_repos.toml persistence (0700/0600, flock, atomic renameat) and bounded, ANSI/BiDi-sanitized unfamiliar .kalita/ inspection failing closed without a TTY.",
+  "Atomically create 0600 .kalita/.gitignore (*) via linkat without clobbering existing regular files during SessionLayout::prepare and ensure_kalita_gitignore.",
+]
+
 [[fix]]
 scope = "core"
 summary = "Prevent usize overflow in Record::Edit bounds check on crafted journals"
