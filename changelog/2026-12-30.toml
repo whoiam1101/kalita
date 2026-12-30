@@ -1,0 +1,12 @@
+schema = 1
+date = 2026-12-30
+
+[[docs]]
+scope = "docs"
+summary = "Design seamless self-managing agent teams (SMAT) into doctrine and roadmap"
+details = [
+  "Amend DOCTRINE.md and DOCTRINE.ru.md (#4, #5, #8) to separate the mutable team run board from session and project graph memory and permit visible, budget-bounded agent-recruited peers.",
+  "Add docs/team.md and docs/team.ru.md specifying zero-ceremony 1 -> N -> 1 Self-Managing Agent Teams (SMAT) over one bash tool with unified send/wake, simplified claim/note board, pure kalita-team single-WAL fold, minimal v2.0.0 kalita-core extensions, branch-output isolated worktrees, broker-enforced policy gates, and verification tests.",
+  "Update ROADMAP.md, ROADMAP.ru.md, docs/memory.md, docs/memory.ru.md, docs/architecture.html, README.md, and README.ru.md to align v0.2.0-v0.9.0 interfaces without premature scaffolding and replace v2.0.0 hierarchical subagents with SMAT.",
+  "Trim roadmap scope: drop experimental v0.9.0 bash DAG evaluation (freezing v1.0.0 journal.jsonl at VERSION = 1), interactive TUI memory browser, optional semantic embeddings (renumbering distribution to v1.1.0), and stateful IPython executor.",
+]

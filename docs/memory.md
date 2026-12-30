@@ -3,15 +3,18 @@
 English | [Русский](memory.ru.md)
 
 Design specification for Kalita's persistent project memory (`kalita-memory`), planned for `v0.6.0` (core graph, CLI,
-and terminal views), `v0.8.0` (interactive TUI navigator), and `v1.1.0` (optional semantic embeddings).
+and terminal views).
 
 ## Boundaries
 
-Kalita separates two memory layers (see [DOCTRINE.md](../DOCTRINE.md)):
+Kalita separates three memory layers (see [DOCTRINE.md](../DOCTRINE.md)):
 
 - **Session working memory** (`work/transcript.json`): active context window of one session, edited by the model.
+- **Team run board** (`project/.kalita/teams/<run-id>/team.jsonl`, `v2.0.0`, [docs/team.md](team.md)): ephemeral
+  mutable coordination notes (claims, interfaces, findings) scoped to one multi-agent run, strictly separate from
+  long-term project memory.
 - **Project graph memory** (`project/.kalita/memory/`): durable project knowledge shared across sessions and, in
-  `v2.0.0`, across concurrent agents in the same project.
+  `v2.0.0`, across concurrent peers in the same project.
 
 `kalita-memory` lives as an outer crate outside [`kalita-core`](../crates/kalita-core). It depends only on
 `kalita-core`, never on `kalita-host`, `kalita-provider`, or `kalita-tui`; the `kalita` binary wires them together.
@@ -27,7 +30,7 @@ project/.kalita/
       2026-12-28_01JXYZ.jsonl # append-only event shards (one per session or batch)
     snapshot.jsonl            # optional compacted fold (`kalita mem compact`)
   cache/
-    memory.idx                # rebuildable index (lexical, adjacency, later vectors)
+    memory.idx                # rebuildable index (lexical, adjacency)
 ```
 
 - **Pure fold semantics**: graph state is a deterministic fold over sorted event shards, versioned independently of
@@ -86,14 +89,11 @@ The graph combines two node layers so structural traversal works well even witho
 3. **No hidden distillation**: any LLM-assisted distillation from old sessions (`kalita mem distill`) is an explicit
    operator command with visible cost, never a background call.
 
-## Retrieval and Future Embeddings
+## Retrieval
 
-- **`v0.6.0` (no embeddings)**: pure safe Rust ranking combining three signals: file-anchor match, lexical BM25 and
-  trigrams over title/tags/body, and 1-2 hop graph expansion (filtering superseded nodes).
-- **`v1.1.0` (optional embeddings)**: an optional OpenAI-compatible `/v1/embeddings` endpoint configured in user config
-  (works with cloud APIs or local servers such as Ollama and `llama.cpp`). Embeddings are stored in `cache/memory.idx`
-  tagged with `(model, dims)` and fused with lexical and graph scores via Reciprocal Rank Fusion. Project-sized graphs
-  (hundreds to a few thousand nodes) use exact cosine search in pure safe Rust with no HNSW or `unsafe` ML runtimes.
+Pure safe Rust ranking combining three offline, deterministic signals: file-anchor match, lexical BM25 and trigrams
+over title/tags/body, and 1-2 hop graph expansion (filtering superseded nodes). No external embedding APIs, HNSW
+indexes, or `unsafe` ML runtimes are required.
 
 ## Terminal Visualization
 
@@ -118,17 +118,13 @@ node titles, labels, payloads, and file anchors pass through the ANSI/OSC/C0 san
 3. **External export** (`kalita mem graph --format dot|mermaid|json`): machine-readable export with safe string
    escaping for Graphviz or docs and zero extra dependencies.
 
-4. **Interactive terminal navigator (`v0.8.0`)**: `kalita mem browse` (and a palette view inside `kalita-tui`) provides
-   a borderless keyboard navigator showing the focused node, incoming and outgoing edges, payload, and file anchors
-   (all ANSI/OSC/C0-sanitized), with type/`stale` filters and `/` search.
-
 ## Security and Isolation
 
 - **Sandbox boundary and broker enforcement**: `project/.kalita/memory/` stays hidden behind the read-only `.kalita/`
   stub in `bwrap`. The sandboxed `kalita-mem` CLI talks only to a `0600` per-session authenticated host Unix-socket
   broker, which works under `--unshare-net`, rejects write RPCs (`add`/`link`/`supersede`) whenever the session or
-  child agent is read-only (`--ro-bind` or `read-only` swarm checkout), enforces per-node (<= 2 KB) plus
-  per-call/per-session write quotas against loop flooding, and serializes concurrent writes for `v2.0.0` swarms.
+  team peer is read-only (`--ro-bind` or `ro` peer in [docs/team.md](team.md)), enforces per-node (<= 2 KB) plus
+  per-call/per-session write quotas against loop flooding, and serializes concurrent writes for `v2.0.0` teams.
 - **Safe file-anchor resolution**: the host broker resolves every `--file` and `anchored_to` path strictly relative to
   the project root via component-wise `openat` + `O_NOFOLLOW`, rejecting symlinks, `..` traversal, and any path inside
   `.kalita/` so sandboxed commands cannot probe hidden host or session files via `[stale]` or hash checks.

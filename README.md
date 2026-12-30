@@ -42,6 +42,7 @@ inside the project folder.
 | `kalita-host` | Journal on disk, running commands, sandbox, main loop | planned |
 | `kalita-provider` | API formats and transport | planned |
 | `kalita-memory` | Project graph memory, search, and terminal graph views | planned |
+| `kalita-team` | Pure self-managing team & board fold (`v2.0.0`) | planned |
 | `kalita-tui` | Interface | planned |
 | `kalita` | Binary | planned |
 
@@ -69,6 +70,7 @@ Run `just` to see all commands from the [`justfile`](justfile).
 - [Doctrine](DOCTRINE.md)
 - [Architecture](docs/architecture.html) (in Russian; clone the repository and run `just docs` to view it)
 - [Project graph memory](docs/memory.md)
+- [Self-managing agent teams](docs/team.md)
 - [Roadmap](ROADMAP.md)
 - [Changelog](changelog/README.md)
 - [Contributing](CONTRIBUTING.md)

@@ -7,11 +7,11 @@ The Zen of Kalita. Keep these invariants short enough to remember and sharp enou
 1. Primitives beat workflows.
 2. Build for strong models: levers beat scripts.
 3. One shell tool per session beats a zoo of tools.
-4. Working memory stays editable; project memory lives as a graph.
-5. Project state, sessions, and graph memory live inside `project/.kalita/`.
+4. Working memory stays editable; team runs share a mutable board; project memory lives as a graph.
+5. Project state, sessions, team runs, and graph memory live inside `project/.kalita/`.
 6. Secrets, endpoints, security policy, and repo trust live outside the repository.
 7. Guard the prompt prefix; tokens and KV cache cost real money.
-8. Run zero hidden LLM calls behind the operator's back.
+8. Run zero hidden LLM calls: agent-recruited peers stay visible and share the operator's budget and caps.
 9. Write to the journal before acting; state is a pure fold of the log.
 10. Survive `kill -9`; after a crash, report uncertainty instead of rerunning a command.
 11. Bump [`VERSION`](crates/kalita-core/src/record.rs) whenever the journal format breaks compatibility.
