@@ -148,7 +148,7 @@ impl MockServer {
 
     pub fn finish(mut self) -> Vec<CapturedRequest> {
         self.stop_and_join();
-        self.captured.lock().map(|g| g.clone()).unwrap_or_default()
+        self.captured.lock().map_or_default(|g| g.clone())
     }
 }
 
