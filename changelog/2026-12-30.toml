@@ -27,6 +27,13 @@ details = [
   "Add deterministic multi-iteration SIGKILL stress tests verifying lock release, torn-tail recovery, zero side-effect command re-execution, and SHA-256 journal integrity.",
 ]
 
+[[fix]]
+scope = "core"
+summary = "Prevent usize overflow in Record::Edit bounds check on crafted journals"
+details = [
+  "Use checked_add in State::is_legal for Record::Edit head + tail validation so crafted journals return Err(Illegal) instead of panicking.",
+]
+
 [[refactor]]
 scope = "core"
 summary = "Remove Event::Sandbox from kalita-core under external-isolation model"

@@ -449,3 +449,18 @@ fn harness_first_message_sets_started_without_resetting_limits() {
             .any(|i| i.t().contains("0 min elapsed"))
     );
 }
+#[test]
+fn overflowing_edit_bounds_are_rejected() {
+    let bad = Record::Edit {
+        head: usize::MAX,
+        tail: 1,
+        items: vec![],
+    };
+    let mut state = State::default();
+    state.apply(&Record::Open(session("a"))).unwrap();
+    assert!(matches!(state.apply(&bad), Err(Illegal(_))));
+    assert!(matches!(
+        Core::recover(&[Record::Open(session("a")), bad], T, L),
+        Err(Illegal(_))
+    ));
+}

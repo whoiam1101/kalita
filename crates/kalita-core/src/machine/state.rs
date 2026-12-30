@@ -89,9 +89,9 @@ impl State {
             (Record::End { status, .. }, Phase::Ready) => {
                 *status == RunStatus::NotRun && !self.calls.is_empty()
             }
-            (Record::Edit { head, tail, .. }, Phase::Idle | Phase::Ready) => {
-                head + tail <= self.context.len()
-            }
+            (Record::Edit { head, tail, .. }, Phase::Idle | Phase::Ready) => head
+                .checked_add(*tail)
+                .is_some_and(|sum| sum <= self.context.len()),
             (Record::Revert { .. }, Phase::Asking(_)) => self.last_good.is_some(),
             (Record::Stop { .. }, Phase::Asking(_) | Phase::Ready) => self.calls.is_empty(),
             _ => false,
