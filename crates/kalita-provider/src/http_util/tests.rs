@@ -142,8 +142,27 @@ fn rejects_url_userinfo_scheme_authority_and_traversal_injection() {
     assert!(!msg.contains("top-secret-pw"));
     assert!(!msg.contains("alice"));
 
-    assert!(join_url("file:///etc/passwd", "/messages").is_err());
-    assert!(join_url("not-a-url", "/messages").is_err());
+    let bad_bases = [
+        "file:///etc/passwd",
+        "not-a-url",
+        " https://api.example.com/v1",
+        "https://api.example.com/v1 ",
+        "https://api.example.com/v1\n",
+        "https://evil.com\\@good.com",
+        "http://@api.example.com",
+        "http:///api.example.com",
+        "http:/api.example.com",
+        "https://api.example.com#frag",
+        "привет",
+        "http:/é",
+        "https:/é",
+    ];
+    for base in bad_bases {
+        assert!(
+            join_url(base, "/messages").is_err(),
+            "expected base_url '{base}' to be rejected"
+        );
+    }
 }
 
 #[test]
@@ -262,6 +281,13 @@ fn merges_headers_preserves_caller_ct_and_rejects_bad_or_forbidden_headers() {
     assert!(!msg.contains("sk-top-secret"));
 
     assert!(build_headers(&[("bad header name".to_owned(), "v".to_owned())], &[]).is_err());
+    let non_ascii = "sk-неascii-secret";
+    let err_na = build_headers(&[], &[("x-api-key".to_owned(), non_ascii.to_owned())]).unwrap_err();
+    let Fault::Fatal(msg_na) = err_na else {
+        panic!("expected fatal non-ASCII header value error");
+    };
+    assert!(msg_na.contains("x-api-key"));
+    assert!(!msg_na.contains("неascii"));
     for forbidden in ["Host", "Transfer-Encoding", "Keep-Alive", "Trailer"] {
         assert!(
             build_headers(&[(forbidden.to_owned(), "v".to_owned())], &[]).is_err(),
@@ -295,18 +321,29 @@ fn redacts_raw_percent_encoded_and_sensitive_header_secrets_and_debug_views() {
         Some("sk+a/b=c"),
         &[
             ("Authorization".to_owned(), "Bearer tok-xyz-999".to_owned()),
+            ("Cookie".to_owned(), "sid=cookie-secret-42".to_owned()),
+            ("x-custom-auth".to_owned(), "auth-val-11".to_owned()),
+            ("x-user-password".to_owned(), "pass-val-22".to_owned()),
+            ("x-credential".to_owned(), "cred-val-33".to_owned()),
             ("x-short-key".to_owned(), "abc".to_owned()),
             ("x-normal".to_owned(), "public-val".to_owned()),
         ],
         &[],
     );
-    let msg =
-        "raw=sk+a/b=c upper=sk%2Ba%2Fb%3Dc lower=sk%2ba%2fb%3dc hdr=tok-xyz-999 pub=public-val";
+    let msg = "raw=sk+a/b=c upper=sk%2Ba%2Fb%3Dc lower=sk%2ba%2fb%3dc hdr=tok-xyz-999 c=cookie-secret-42 a=auth-val-11 p=pass-val-22 cr=cred-val-33 pub=public-val";
     let redacted = redact_secrets(msg, &secrets);
-    assert!(!redacted.contains("sk+a/b=c"));
-    assert!(!redacted.contains("sk%2Ba%2Fb%3Dc"));
-    assert!(!redacted.contains("sk%2ba%2fb%3dc"));
-    assert!(!redacted.contains("tok-xyz-999"));
+    for leaked in [
+        "sk+a/b=c",
+        "sk%2Ba%2Fb%3Dc",
+        "sk%2ba%2fb%3dc",
+        "tok-xyz-999",
+        "cookie-secret-42",
+        "auth-val-11",
+        "pass-val-22",
+        "cred-val-33",
+    ] {
+        assert!(!redacted.contains(leaked), "leaked {leaked} in {redacted}");
+    }
     assert!(redacted.contains("pub=public-val"));
 
     assert_eq!(
@@ -334,13 +371,14 @@ fn redacts_raw_percent_encoded_and_sensitive_header_secrets_and_debug_views() {
     assert!(!ep_dbg.contains("q-secret"));
 
     let http = Http {
-        path: "/models/x?key=query-secret".to_owned(),
+        path: "/models/x#frag-secret?key=query-secret".to_owned(),
         headers: vec![("x-api-key".to_owned(), "hdr-secret".to_owned())],
         body: json!({}),
     };
     let http_dbg = format!("{http:?}");
     assert!(http_dbg.contains("/models/x"));
     assert!(http_dbg.contains("x-api-key"));
+    assert!(!http_dbg.contains("frag-secret"));
     assert!(!http_dbg.contains("query-secret"));
     assert!(!http_dbg.contains("hdr-secret"));
 }

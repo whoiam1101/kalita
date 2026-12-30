@@ -19,10 +19,10 @@ pub struct Http {
 
 impl fmt::Debug for Http {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Omit query strings and header values so credentials never leak through Debug.
+        // Omit query strings, fragments, and header values so credentials never leak through Debug.
         let path_only = self
             .path
-            .split_once('?')
+            .split_once(['?', '#'])
             .map_or(self.path.as_str(), |(p, _)| p);
         let header_names: Vec<&str> = self.headers.iter().map(|(k, _)| k.as_str()).collect();
         f.debug_struct("Http")

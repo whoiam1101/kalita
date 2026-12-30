@@ -24,7 +24,7 @@ use hyper::body::Incoming;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::{
     client::legacy::{Client, connect::HttpConnector},
-    rt::TokioExecutor,
+    rt::{TokioExecutor, TokioTimer},
 };
 use kalita_core::{
     Fault, Reply,
@@ -197,7 +197,9 @@ impl Transport {
             .enable_time()
             .build()
             .map_err(TransportError::RuntimeInit)?;
-        let client = Client::builder(TokioExecutor::new()).build(connector);
+        let client = Client::builder(TokioExecutor::new())
+            .pool_timer(TokioTimer::new())
+            .build(connector);
 
         Ok(Self {
             endpoint,
@@ -309,6 +311,11 @@ impl Transport {
 
             match outcome {
                 AttemptOutcome::Reply(mut reply) => {
+                    reply.usage.cost = reply
+                        .usage
+                        .cost
+                        .filter(|c| c.is_finite() && !c.is_sign_negative())
+                        .map(|c| if c == 0.0 { 0.0 } else { c });
                     if reply.usage.cost.is_none()
                         && let Some(price) = self.endpoint.price.as_ref()
                     {

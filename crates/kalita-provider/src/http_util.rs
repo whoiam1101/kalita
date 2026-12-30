@@ -9,6 +9,7 @@ use http::{
 };
 use kalita_core::Fault;
 use std::{
+    cell::Cell,
     error::Error,
     fmt::Write as _,
     time::{Duration, SystemTime},
@@ -46,26 +47,10 @@ pub(crate) fn check_preflight_window(body_bytes: usize, window: u64) -> Result<(
 }
 
 /// Join a relative API `path` onto `base_url` without double slashes, rejecting
-/// embedded userinfo, scheme overrides, authority injection, fragments, or `..` traversal.
+/// embedded userinfo, fragments, syntax violations, scheme/authority overrides,
+/// or `..` traversal.
 pub(crate) fn join_url(base_url: &str, path: &str) -> Result<Uri, Fault> {
-    let base = Url::parse(base_url)
-        .map_err(|err| Fault::Fatal(format!("invalid endpoint base_url: {err}")))?;
-    if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
-        return Err(Fault::Fatal(
-            "endpoint base_url must use http or https with a host".to_owned(),
-        ));
-    }
-    if base.cannot_be_a_base() {
-        return Err(Fault::Fatal(
-            "endpoint base_url cannot be a base URL".to_owned(),
-        ));
-    }
-    if !base.username().is_empty() || base.password().is_some() {
-        return Err(Fault::Fatal(
-            "endpoint base_url must not contain embedded userinfo credentials".to_owned(),
-        ));
-    }
-
+    let base = parse_strict_base_url(base_url)?;
     validate_relative_path(path)?;
 
     let (raw_path, raw_query) = match path.split_once('?') {
@@ -128,6 +113,94 @@ pub(crate) fn join_url(base_url: &str, path: &str) -> Result<Uri, Fault> {
         .map_err(|err| Fault::Fatal(format!("invalid joined request URI: {err}")))
 }
 
+fn parse_strict_base_url(base_url: &str) -> Result<Url, Fault> {
+    if base_url.is_empty() || base_url != base_url.trim() {
+        return Err(Fault::Fatal(
+            "endpoint base_url must be non-empty with no leading or trailing whitespace".to_owned(),
+        ));
+    }
+    if base_url.bytes().any(|b| b < 0x20 || b == 0x7F) {
+        return Err(Fault::Fatal(
+            "endpoint base_url must not contain control characters".to_owned(),
+        ));
+    }
+    if base_url.contains('\\') {
+        return Err(Fault::Fatal(
+            "endpoint base_url must not contain backslashes".to_owned(),
+        ));
+    }
+
+    // Check ASCII prefix bytes before slicing so multi-byte UTF-8 never panics.
+    let bytes = base_url.as_bytes();
+    let after_scheme = if bytes
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"http://"))
+    {
+        &base_url[7..]
+    } else if bytes
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"https://"))
+    {
+        &base_url[8..]
+    } else {
+        return Err(Fault::Fatal(
+            "endpoint base_url must begin with http:// or https://".to_owned(),
+        ));
+    };
+
+    if after_scheme.starts_with('/') {
+        return Err(Fault::Fatal(
+            "endpoint base_url authority must not start with '/'".to_owned(),
+        ));
+    }
+
+    let authority_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    if after_scheme[..authority_end].contains('@') {
+        return Err(Fault::Fatal(
+            "endpoint base_url must not contain embedded userinfo credentials".to_owned(),
+        ));
+    }
+
+    let violation = Cell::new(None);
+    let base = Url::options()
+        .syntax_violation_callback(Some(&|v| {
+            if violation.get().is_none() {
+                violation.set(Some(v));
+            }
+        }))
+        .parse(base_url)
+        .map_err(|err| Fault::Fatal(format!("invalid endpoint base_url: {err}")))?;
+
+    if let Some(v) = violation.get() {
+        return Err(Fault::Fatal(format!(
+            "endpoint base_url has URL syntax violation: {v}"
+        )));
+    }
+    if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
+        return Err(Fault::Fatal(
+            "endpoint base_url must use http or https with a host".to_owned(),
+        ));
+    }
+    if base.cannot_be_a_base() {
+        return Err(Fault::Fatal(
+            "endpoint base_url cannot be a base URL".to_owned(),
+        ));
+    }
+    if !base.username().is_empty() || base.password().is_some() {
+        return Err(Fault::Fatal(
+            "endpoint base_url must not contain embedded userinfo credentials".to_owned(),
+        ));
+    }
+    if base.fragment().is_some() {
+        return Err(Fault::Fatal(
+            "endpoint base_url must not contain a URL fragment".to_owned(),
+        ));
+    }
+    Ok(base)
+}
+
 fn validate_relative_path(path: &str) -> Result<(), Fault> {
     if path.bytes().any(|b| b < 0x20 || b == 0x7F) {
         return Err(Fault::Fatal(
@@ -173,6 +246,15 @@ pub(crate) fn build_headers(
         if FORBIDDEN_CUSTOM_HEADERS.contains(&header_name.as_str()) {
             return Err(Fault::Fatal(format!(
                 "HTTP header '{name}' is managed by the transport and cannot be overridden"
+            )));
+        }
+        if !value
+            .as_bytes()
+            .iter()
+            .all(|&b| b == b'\t' || (0x20..=0x7E).contains(&b))
+        {
+            return Err(Fault::Fatal(format!(
+                "invalid HTTP header value for '{name}'"
             )));
         }
         let header_value = HeaderValue::from_str(value)
@@ -276,6 +358,16 @@ pub(crate) fn collect_secrets(
                 push_secret_variants(&mut out, cred);
             }
         }
+        if name.to_ascii_lowercase().contains("cookie") {
+            for pair in trimmed.split(';') {
+                if let Some((_, cookie_val)) = pair.split_once('=') {
+                    let val = cookie_val.trim();
+                    if val.len() >= MIN_REDACTED_HEADER_VALUE_LEN {
+                        push_secret_variants(&mut out, val);
+                    }
+                }
+            }
+        }
     }
     // Redact longest tokens first so shorter substrings do not leave partial fragments.
     out.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -287,9 +379,13 @@ fn is_sensitive_header(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower == "authorization"
         || lower == "proxy-authorization"
+        || lower.contains("auth")
+        || lower.contains("cookie")
+        || lower.contains("credential")
         || lower.contains("key")
-        || lower.contains("token")
+        || lower.contains("password")
         || lower.contains("secret")
+        || lower.contains("token")
 }
 
 fn push_secret_variants(out: &mut Vec<String>, raw: &str) {

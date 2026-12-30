@@ -426,3 +426,57 @@ fn oversized_sse_line_and_event_fail_closed_with_single_attempt() {
         assert!(matches!(err, Fault::Fatal(msg) if msg.contains("maximum size")));
     }
 }
+
+#[test]
+fn sanitizes_invalid_decoder_supplied_cost_and_falls_back_cleanly() {
+    let price = Price {
+        input: 2.0,
+        cached: 0.2,
+        cache_write: 2.5,
+        output: 10.0,
+    };
+    let expected = (100.0 * 2.0 + 50.0 * 10.0) / 1_000_000.0;
+
+    for (tag, ep_price, want) in [
+        ("nan", Some(price), Some(expected)),
+        ("inf", Some(price), Some(expected)),
+        ("neg", Some(price), Some(expected)),
+        ("neg_zero", None, None),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let tag_owned = tag.to_owned();
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_http_request(&mut stream);
+            let sse = format!(
+                "event: delta\ndata: ok\n\nevent: usage\ndata: {{\"context\":100,\"input\":100,\"cached\":0,\"cache_write\":0,\"output\":50}}\n\nevent: bad_cost\ndata: {tag_owned}\n\nevent: done\ndata: {{}}\n\n"
+            );
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sse.len(),
+                sse
+            );
+            stream.write_all(resp.as_bytes()).unwrap();
+        });
+
+        let mut ep = mock_endpoint(format!("http://{addr}"));
+        ep.price = ep_price;
+        let transport = Transport::new(ep).unwrap();
+        let session = sample_session();
+        let req = Request {
+            session: &session,
+            context: &[],
+            edited: false,
+        };
+        let cancel: Cancel = Arc::new(AtomicBool::new(false));
+        let reply = transport.ask(&req, &cancel, &|_| {}).unwrap();
+        srv.join().unwrap();
+
+        match (reply.usage.cost, want) {
+            (Some(a), Some(b)) => assert!((a - b).abs() < 1e-12),
+            (None, None) => {}
+            (got, exp) => panic!("case {tag}: got cost {got:?}, expected {exp:?}"),
+        }
+    }
+}

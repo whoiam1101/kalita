@@ -400,3 +400,47 @@ fn slow_legitimate_ttft_longer_than_connect_timeout_succeeds() {
     srv.join().unwrap();
     assert_eq!(reply.text, "slow-ok");
 }
+
+#[test]
+fn stalled_error_body_respects_error_body_timeout_without_cancel() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_stop = Arc::new(AtomicBool::new(false));
+    let server_stop_srv = Arc::clone(&server_stop);
+
+    let srv = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = read_http_request(&mut stream);
+        stream
+            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 5000\r\n\r\npartial-err")
+            .unwrap();
+        stream.flush().unwrap();
+        while !server_stop_srv.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_millis(10));
+        }
+    });
+
+    let mut cfg = TransportConfig::default();
+    cfg.max_retries = 0;
+    cfg.error_body_timeout = Duration::from_millis(50);
+    let transport = Transport::with_config(mock_endpoint(http_url(addr)), cfg).unwrap();
+    let session = sample_session();
+    let req = Request {
+        session: &session,
+        context: &[],
+        edited: false,
+    };
+    let cancel: Cancel = Arc::new(AtomicBool::new(false));
+    let started = Instant::now();
+    let err = transport.ask(&req, &cancel, &|_| {}).unwrap_err();
+    let elapsed = started.elapsed();
+
+    server_stop.store(true, Ordering::Release);
+    srv.join().unwrap();
+
+    assert_eq!(err, Fault::Rejected("partial-err".to_owned()));
+    assert!(
+        elapsed < Duration::from_millis(400),
+        "error_body_timeout took {elapsed:?}, expected < 400ms"
+    );
+}

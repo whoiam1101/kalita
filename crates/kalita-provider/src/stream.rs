@@ -4,6 +4,7 @@
  */
 use crate::{
     contract::{Decoder, Failure},
+    http_util::format_error_chain,
     sse::{SseFeedError, SseParser},
 };
 use http::Uri;
@@ -134,7 +135,7 @@ pub(crate) async fn stream_sse_body(
                 return AttemptOutcome::Retry {
                     after_ms: None,
                     retry_after: None,
-                    detail: format!("stream I/O error: {err}"),
+                    detail: format!("stream I/O error: {}", format_error_chain(&err)),
                 };
             }
         };

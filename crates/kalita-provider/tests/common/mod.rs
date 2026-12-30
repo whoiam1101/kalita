@@ -51,6 +51,16 @@ impl Decoder for MockDecoder {
                 self.eof_fault = Some(data.to_owned());
                 Ok(None)
             }
+            Some("bad_cost") => {
+                self.usage.cost = match data {
+                    "nan" => Some(f64::NAN),
+                    "inf" => Some(f64::INFINITY),
+                    "neg" => Some(-1.0),
+                    "neg_zero" => Some(-0.0),
+                    _ => None,
+                };
+                Ok(None)
+            }
             Some("done") => {
                 self.done = true;
                 Ok(None)
