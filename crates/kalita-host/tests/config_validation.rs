@@ -4,10 +4,11 @@
  * header values, user config defaults, and path-annotated config load errors.
  */
 use kalita_host::{
-    ApprovalMode, ConfigError, DEFAULT_CACHE_TTL_SECS, UnloadMode, classify_endpoint_url,
-    load_project_config, load_user_config, parse_user_config,
+    ApprovalMode, ConfigError, DEFAULT_CACHE_TTL_SECS, EndpointConfig, FormatKind, UnloadMode,
+    classify_endpoint_url, load_project_config, load_user_config, parse_user_config,
+    resolve_config,
 };
-use std::{fs, io};
+use std::{collections::BTreeMap, fs, io};
 use tempfile::tempdir;
 
 const BASE_EP: &str = r#"
@@ -112,6 +113,110 @@ fn price_rejects_negative_zero_and_headers_reject_non_ascii_and_c1() {
             "expected header value {bad_hdr} to be rejected"
         );
     }
+
+    // All 9 transport-managed headers are rejected case-insensitively.
+    for forbidden in [
+        "connection",
+        "Connection",
+        "content-length",
+        "Content-Length",
+        "host",
+        "HOST",
+        "keep-alive",
+        "Keep-Alive",
+        "proxy-connection",
+        "Proxy-Connection",
+        "te",
+        "TE",
+        "trailer",
+        "Trailer",
+        "transfer-encoding",
+        "Transfer-Encoding",
+        "upgrade",
+        "Upgrade",
+    ] {
+        let doc = format!("{BASE_EP}[endpoint.ep.headers]\n{forbidden} = \"value\"\n");
+        assert!(
+            matches!(parse_user_config(&doc), Err(ConfigError::Invalid { .. })),
+            "expected transport-managed header {forbidden:?} to be rejected"
+        );
+    }
+
+    // Case-insensitive duplicate header keys are rejected.
+    for dup in [
+        "Authorization = \"Bearer a\"\nauthorization = \"Bearer b\"\n",
+        "X-Custom = \"1\"\nx-custom = \"2\"\n",
+    ] {
+        let doc = format!("{BASE_EP}[endpoint.ep.headers]\n{dup}");
+        assert!(
+            matches!(parse_user_config(&doc), Err(ConfigError::Invalid { .. })),
+            "expected duplicate case-insensitive headers to be rejected:\n{dup}"
+        );
+    }
+}
+
+#[test]
+fn endpoint_config_debug_redacts_header_values_and_url_credentials() {
+    let raw = r#"
+default_endpoint = "ep"
+[endpoint.ep]
+format = "anthropic"
+base_url = "https://api.example.com/v1?api_key=query-secret"
+key_env = "ANTHROPIC_API_KEY"
+model = "claude-sonnet-4-6"
+window = 200000
+
+[endpoint.ep.headers]
+Authorization = "Bearer super-secret-header-token"
+X-Api-Key = "another-secret-value"
+"#;
+    let user = parse_user_config(raw).expect("valid config");
+    let resolved = resolve_config(&user, None, None).expect("resolved");
+
+    for dbg in [
+        format!("{:?}", user.endpoint["ep"]),
+        format!("{user:?}"),
+        format!("{resolved:?}"),
+    ] {
+        assert!(!dbg.contains("super-secret-header-token"));
+        assert!(!dbg.contains("another-secret-value"));
+        assert!(!dbg.contains("query-secret"));
+        assert!(dbg.contains("Authorization"));
+        assert!(dbg.contains("X-Api-Key"));
+        assert!(dbg.contains("https://api.example.com/v1"));
+    }
+
+    // Programmatically constructed EndpointConfig with userinfo/fragment or invalid URL is sanitized.
+    let mut headers = BTreeMap::new();
+    headers.insert("X-Secret".to_owned(), "leak-me-not".to_owned());
+    let ep_userinfo = EndpointConfig {
+        format: FormatKind::Chat,
+        base_url: "https://alice:hunter2@api.example.com/v1?tok=abc#frag".to_owned(),
+        key_env: None,
+        model: "m".to_owned(),
+        window: 8192,
+        headers,
+        extra: BTreeMap::new(),
+        price: None,
+        cache_ttl_s: 300,
+        unload: UnloadMode::Count,
+    };
+    let dbg_userinfo = format!("{ep_userinfo:?}");
+    assert!(!dbg_userinfo.contains("alice"));
+    assert!(!dbg_userinfo.contains("hunter2"));
+    assert!(!dbg_userinfo.contains("tok=abc"));
+    assert!(!dbg_userinfo.contains("frag"));
+    assert!(!dbg_userinfo.contains("leak-me-not"));
+    assert!(dbg_userinfo.contains("https://api.example.com/v1"));
+    assert!(dbg_userinfo.contains("X-Secret"));
+
+    let ep_invalid = EndpointConfig {
+        base_url: "not a url secret-token".to_owned(),
+        ..ep_userinfo
+    };
+    let dbg_invalid = format!("{ep_invalid:?}");
+    assert!(dbg_invalid.contains("<invalid-url>"));
+    assert!(!dbg_invalid.contains("secret-token"));
 }
 
 #[test]

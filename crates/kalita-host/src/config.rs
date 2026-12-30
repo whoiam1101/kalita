@@ -152,6 +152,9 @@ pub fn resolve_config(
         endpoint.window,
         project.and_then(|p| p.limits),
     )?;
+    // Propagate the effective tightened window onto the resolved endpoint so callers
+    // passing `resolved.endpoint()` to provider pre-flight checks enforce the same cap.
+    endpoint.window = limits.window;
 
     let all_key_envs: Vec<String> = user
         .endpoint

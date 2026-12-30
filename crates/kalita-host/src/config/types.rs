@@ -11,6 +11,7 @@ use crate::{
 use kalita_core::Price;
 use serde::{Deserialize, Deserializer, de::Error as DeError};
 use std::{collections::BTreeMap, error::Error, fmt, io, path::PathBuf};
+use url::Url;
 
 /// Execution approval mode (`auto` by default on isolated machines, optional `manual`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -80,7 +81,7 @@ impl From<PriceConfig> for Price {
 }
 
 /// User-owned endpoint definition under `[endpoint.<name>]` in user config.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EndpointConfig {
     pub format: FormatKind,
@@ -107,6 +108,38 @@ impl EndpointConfig {
     pub fn effective_key_env(&self) -> Option<&str> {
         self.key_env.as_deref().filter(|name| !name.is_empty())
     }
+}
+
+impl fmt::Debug for EndpointConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Strip userinfo/query/fragment from base_url and log header names only so
+        // secrets in headers or URLs never leak through Debug formatting.
+        let safe_url = sanitize_url_for_debug(&self.base_url);
+        let header_names: Vec<&str> = self.headers.keys().map(String::as_str).collect();
+        f.debug_struct("EndpointConfig")
+            .field("format", &self.format)
+            .field("base_url", &safe_url)
+            .field("key_env", &self.key_env)
+            .field("model", &self.model)
+            .field("window", &self.window)
+            .field("header_names", &header_names)
+            .field("extra", &self.extra)
+            .field("price", &self.price)
+            .field("cache_ttl_s", &self.cache_ttl_s)
+            .field("unload", &self.unload)
+            .finish()
+    }
+}
+
+fn sanitize_url_for_debug(raw: &str) -> String {
+    let Ok(mut parsed) = Url::parse(raw) else {
+        return "<invalid-url>".to_owned();
+    };
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.set_query(None);
+    parsed.set_fragment(None);
+    parsed.into()
 }
 
 /// User-owned command approval rules (`allow` / `ask` / `deny`).

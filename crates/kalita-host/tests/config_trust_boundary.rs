@@ -285,6 +285,7 @@ fn resolve_blocks_mode_weakening_and_any_limit_raising() {
     assert_eq!(res.limits().turns, 10);
     assert!((res.limits().cost - 2.5).abs() < f64::EPSILON);
     assert_eq!(res.limits().window, 50_000);
+    assert_eq!(res.endpoint().window, 50_000);
     assert_eq!(res.max_timeout(), Duration::from_secs(45));
     assert_eq!(res.default_timeout(), Duration::from_secs(45));
     assert_eq!(
@@ -352,13 +353,19 @@ fn resolved_config_converts_to_host_and_runner_and_scrubs_all_user_keys() -> io:
     assert_eq!(host_cfg.unload.mode, UnloadMode::Off);
     assert!(host_cfg.unload.price.is_none());
 
-    // Verify with claude active that price + unload + cache_ttl_s propagate into HostConfig.
+    // Verify with claude active that user-tightened window, price, unload, and cache_ttl_s propagate.
     let claude_res = resolve_config(&user, None, Some("claude")).unwrap();
     let claude_host = claude_res.to_host_config();
+    assert_eq!(claude_res.limits().window, 100_000);
+    assert_eq!(claude_res.endpoint().window, 100_000);
     assert_eq!(claude_host.limits.window, 100_000);
     assert_eq!(claude_host.unload.mode, UnloadMode::Apply);
     assert_eq!(claude_host.unload.cache_ttl_s, 300);
     assert!(claude_host.unload.price.is_some());
+
+    // Untightened endpoint window stays equal between resolved.endpoint() and resolved.limits().
+    assert_eq!(resolved.endpoint().window, 32_768);
+    assert_eq!(resolved.limits().window, 32_768);
 
     // End-to-end subprocess check: running `BashRunner` with `resolved.to_runner_config()`
     // strips every configured provider key even when using the local unauthenticated endpoint.

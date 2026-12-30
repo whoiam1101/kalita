@@ -7,8 +7,20 @@ use super::types::{
     ApprovalRules, ConfigError, EndpointConfig, EndpointLocality, LimitsConfig, PriceConfig,
     ProjectConfig, UserConfig,
 };
-use std::cell::Cell;
+use std::{cell::Cell, collections::HashSet};
 use url::{Host, Url};
+
+const FORBIDDEN_TRANSPORT_HEADERS: &[&str] = &[
+    "connection",
+    "content-length",
+    "host",
+    "keep-alive",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
 
 /// Validate an endpoint `base_url` and classify its host as [`EndpointLocality::Local`]
 /// (loopback) or [`EndpointLocality::Remote`].
@@ -137,11 +149,25 @@ pub(crate) fn validate_endpoint(
         ));
     }
 
+    let mut seen_headers = HashSet::with_capacity(endpoint.headers.len());
     for (hdr_name, hdr_val) in &endpoint.headers {
         if !is_valid_header_name(hdr_name) {
             return Err(invalid(
                 format!("{prefix}.headers.{hdr_name}"),
                 "invalid HTTP header name",
+            ));
+        }
+        let lower = hdr_name.to_ascii_lowercase();
+        if FORBIDDEN_TRANSPORT_HEADERS.contains(&lower.as_str()) {
+            return Err(invalid(
+                format!("{prefix}.headers.{hdr_name}"),
+                "transport-managed HTTP header is not allowed in endpoint config",
+            ));
+        }
+        if !seen_headers.insert(lower) {
+            return Err(invalid(
+                format!("{prefix}.headers.{hdr_name}"),
+                "duplicate HTTP header name (case-insensitive)",
             ));
         }
         if !is_valid_header_value(hdr_val) {
