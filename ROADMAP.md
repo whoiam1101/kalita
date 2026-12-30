@@ -30,21 +30,21 @@ Pure state machine and contracts in [`kalita-core`](crates/kalita-core).
 - [x] Rent-or-buy context unloading planner (`plan`).
 - [x] Port traits (`Wire`, `Model`, `Executor`) and `Event` stream at 100% line coverage.
 
-## v0.2.0: Command runner (next)
+## v0.2.0: Command runner (done)
 
 Build the portable `bash` runner and per-session execution layout in `kalita-host`.
 
-- [ ] Implement the portable `bash` runner (Linux and macOS): fresh shell per call, closed `stdin`, no TTY, host pipe
+- [x] Implement the portable `bash` runner (Linux and macOS): fresh shell per call, closed `stdin`, no TTY, host pipe
   into `out: File` with exact `OutputLimit` byte counting, 120 KB command limit, default timeout cap, and full
   process-group teardown (`SIGTERM`, then `SIGKILL` after 500 ms) plus child reaping on every `Executor::run` exit path
   (normal exit with lingering background processes or open pipes, `OutputLimit`, timeout, and `Cancel`).
-- [ ] Establish per-session `sessions/<id>/home/` and `work/` layout (no hardcoded singleton `.kalita/home` or `work/`),
+- [x] Establish per-session `sessions/<id>/home/` and `work/` layout (no hardcoded singleton `.kalita/home` or `work/`),
   export per-session `$HOME` and `$KALITA_WORK` to child `bash` (so static `Session.system` references
   `$KALITA_WORK/transcript.json` and `$KALITA_WORK/out/...`), strip configured `key_env` variables from all
   non-provider host child processes (`bash`, host `git`, `$EDITOR`, MCP wrappers), and enforce `0700`/`0600`
   permissions on session directories and files.
 
-## v0.3.0: Journal, memory mirror, and host loop
+## v0.3.0: Journal, memory mirror, and host loop (next)
 
 Finish durable storage and execution orchestration in `kalita-host`.
 

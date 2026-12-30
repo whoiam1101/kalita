@@ -20,7 +20,8 @@ English | [Русский](README.ru.md)
 </div>
 <!-- markdownlint-enable MD033 MD041 -->
 
-An economical and reliable coding agent for the terminal, written in Rust. Early stage: only the core is ready.
+An economical and reliable coding agent for the terminal, written in Rust. Early stage: the core and host command
+runner are ready.
 
 > **Inspired by [Freehand](https://arxiv.org/abs/2612.02442):** one `bash` tool, own memory, and a meter instead of
 > dozens of tools and fixed workflows. Built for isolated machines (dedicated PC, VM, or Docker), Kalita adds a
@@ -39,7 +40,7 @@ inside the project folder.
 | Crate | Purpose | Status |
 |---|---|---|
 | [`kalita-core`](crates/kalita-core) | State machine, journal format, unloading rule, contracts | ready |
-| `kalita-host` | Journal on disk, command runner, broker, main loop | planned |
+| [`kalita-host`](crates/kalita-host) | Journal on disk, command runner, broker, main loop | in progress (`v0.2.0` runner ready) |
 | `kalita-provider` | API formats and transport | planned |
 | `kalita-memory` | Project graph memory, search, and terminal graph views | planned |
 | `kalita-team` | Pure self-managing team & board fold (`v2.0.0`) | planned |
@@ -89,5 +90,5 @@ Run `just` to see all commands from the [`justfile`](justfile).
 [lic-badge]: https://img.shields.io/badge/license-Apache--2.0-4fb3e8?style=flat-square
 [rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
 [safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
-[ver-badge]: https://img.shields.io/badge/version-0.1.0-14405f?style=flat-square
+[ver-badge]: https://img.shields.io/badge/version-0.2.0-14405f?style=flat-square
 [os-badge]: https://img.shields.io/badge/platform-Linux_%7C_macOS-28415a?style=flat-square
