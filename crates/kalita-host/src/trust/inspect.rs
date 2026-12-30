@@ -153,30 +153,8 @@ fn finalize_inspected_entries(info: &mut UnfamiliarKalita) {
     }
 }
 
-/// Escape C0, DEL, C1, and Unicode bidi control characters before rendering untrusted
-/// repository paths or `.kalita/` filenames in terminal prompts or error messages.
+/// Sanitize untrusted repository paths or `.kalita/` filenames onto a single
+/// terminal-safe line via [`kalita_core::sanitize::sanitize_single_line`].
 pub(super) fn sanitize_for_terminal(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        let code = ch as u32;
-        let is_control = code < 0x20
-            || code == 0x7f
-            || (0x80..=0x9f).contains(&code)
-            || matches!(
-                ch,
-                '\u{061C}'
-                    | '\u{200E}'
-                    | '\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-            );
-        if is_control {
-            for escaped in ch.escape_unicode() {
-                out.push(escaped);
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
+    kalita_core::sanitize::sanitize_single_line(raw)
 }

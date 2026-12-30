@@ -225,8 +225,11 @@ fn inspect_empty_kalita_sanitizes_terminal_escapes_and_caps_entries() -> io::Res
                     | '\u{2066}'..='\u{2069}'
             )
     }));
-    assert!(rendered.contains("\\u{1b}"));
-    assert!(rendered.contains("\\u{202e}"));
+    assert!(!rendered.contains('\x1b'));
+    assert!(!rendered.contains("[31m"));
+    assert!(!rendered.contains("[2J"));
+    assert!(!rendered.contains("ZGF0YQ=="));
+    assert!(rendered.contains("repo_redbidi"));
 
     // TrustError::Display also sanitizes untrusted paths (e.g. symlinked `.kalita` in a path
     // containing ANSI CSI and Unicode bidi escapes).
@@ -237,8 +240,8 @@ fn inspect_empty_kalita_sanitizes_terminal_escapes_and_caps_entries() -> io::Res
     let sym_err_msg = sym_err.to_string();
     assert!(!sym_err_msg.contains('\x1b'));
     assert!(!sym_err_msg.contains('\u{202e}'));
-    assert!(sym_err_msg.contains("\\u{1b}"));
-    assert!(sym_err_msg.contains("\\u{202e}"));
+    assert!(!sym_err_msg.contains("[31m"));
+    assert!(sym_err_msg.contains("sym_"));
 
     // Bounded inspection cap keeps `other_entries` capped at MAX_INSPECTED_ENTRIES and
     // records omitted entries in `truncated_entries` without missing `config.toml`.

@@ -1,10 +1,13 @@
 /*!
  * Public entry point of `kalita-host`: user/project configuration trust
- * boundaries, external repository trust store, per-session directory layout,
- * durable `journal.jsonl` WAL, symlink-safe `transcript.json` mirror,
- * journal-folded context unloading planner, session host loop, child process
- * environment scrubbing, and the portable `bash` command runner.
+ * boundaries, external repository trust store, optional manual approval gate,
+ * symlink-safe project cleanup, per-session directory layout, durable
+ * `journal.jsonl` WAL, symlink-safe `transcript.json` mirror, journal-folded
+ * context unloading planner, session host loop, child process environment
+ * scrubbing, and the portable `bash` command runner.
  */
+pub mod approval;
+pub mod clean;
 pub mod config;
 pub mod env;
 pub mod host;
@@ -14,6 +17,11 @@ pub mod runner;
 pub mod transcript;
 pub mod trust;
 pub(crate) mod unload;
+
+pub use approval::{
+    ApprovalDecision, ApprovalRequest, Approver, ManualGate, NonInteractiveApprover,
+};
+pub use clean::{CleanError, CleanOptions, CleanReport, MAX_CLEAN_DEPTH, clean_project};
 
 pub use config::{
     ApprovalMode, ApprovalRules, ConfigError, EndpointConfig, EndpointLocality, FormatKind,
