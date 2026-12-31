@@ -415,6 +415,7 @@ mod tests {
                 options: CleanOptions {
                     cache: true,
                     sessions: false,
+                    memory: false,
                     all: false,
                 },
                 cwd: Some(PathBuf::from("/tmp/x")),
@@ -433,6 +434,7 @@ mod tests {
                 options: CleanOptions {
                     cache: false,
                     sessions: false,
+                    memory: false,
                     all: true,
                 },
                 cwd: Some(PathBuf::from(OsString::from_vec(b"/tmp/dir_\xff".to_vec()))),

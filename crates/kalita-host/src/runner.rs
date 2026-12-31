@@ -3,7 +3,9 @@
  * with session isolation (`setsid`), combined host pipe capture, exact output-limit
  * accounting, command size/timeout caps, and full process-group teardown.
  */
-mod guard;
+pub(crate) mod guard;
+
+pub use guard::ActivePgidTracker;
 
 use crate::{env::scrub_key_env, layout::SessionLayout};
 use guard::{ChildGuard, child_has_exited};
@@ -51,6 +53,8 @@ pub struct RunnerConfig {
     pub max_command_bytes: usize,
     pub max_output_bytes: usize,
     pub key_env: Vec<String>,
+    pub active_pgids: Option<ActivePgidTracker>,
+    pub extra_env: Vec<(String, String)>,
 }
 
 impl Default for RunnerConfig {
@@ -61,6 +65,8 @@ impl Default for RunnerConfig {
             max_command_bytes: DEFAULT_MAX_COMMAND_BYTES,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             key_env: Vec::new(),
+            active_pgids: None,
+            extra_env: Vec::new(),
         }
     }
 }
@@ -100,6 +106,22 @@ impl BashRunner {
         }
         None
     }
+
+    fn build_bash_command(&self, command: &str, write_fd: OwnedFd, stderr_fd: OwnedFd) -> Command {
+        let mut cmd = Command::new("bash");
+        cmd.arg("-c")
+            .arg("--")
+            .arg(command)
+            .current_dir(self.layout.project_root())
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(write_fd))
+            .stderr(Stdio::from(stderr_fd));
+        scrub_key_env(&mut cmd, &self.config.key_env);
+        apply_extra_env(&mut cmd, &self.config.extra_env, &self.config.key_env);
+        cmd.env("HOME", self.layout.home_dir())
+            .env("KALITA_WORK", self.layout.work_dir());
+        cmd
+    }
 }
 
 impl Executor for BashRunner {
@@ -126,25 +148,18 @@ impl Executor for BashRunner {
         set_nonblocking(&read_fd)?;
         let stderr_fd = write_fd.try_clone()?;
 
-        let mut cmd = Command::new("bash");
-        cmd.arg("-c")
-            .arg("--")
-            .arg(command)
-            .current_dir(self.layout.project_root())
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(write_fd))
-            .stderr(Stdio::from(stderr_fd));
-        scrub_key_env(&mut cmd, &self.config.key_env);
-        cmd.env("HOME", self.layout.home_dir())
-            .env("KALITA_WORK", self.layout.work_dir());
-
-        let mut wrapped = CommandWrap::from(cmd);
+        let mut wrapped = CommandWrap::from(self.build_bash_command(command, write_fd, stderr_fd));
         wrapped.wrap(ProcessSession);
+        let spawn_guard = self
+            .config
+            .active_pgids
+            .as_ref()
+            .map(ActivePgidTracker::begin_spawn);
         let child = spawn_wrapped(&mut wrapped)?;
+        let mut guard = ChildGuard::new(child, spawn_guard)?;
         // Drop `wrapped` immediately so the parent releases both pipe write ends
         // (`stdout` and `stderr`) and can observe EOF once all child writers close them.
         drop(wrapped);
-        let mut guard = ChildGuard::new(child)?;
 
         let deadline = Instant::now().checked_add(effective);
         let mut pipe_fd = Some(read_fd);
@@ -292,7 +307,21 @@ fn poll_readable(fd: &OwnedFd, timeout: Duration) -> io::Result<bool> {
     }
 }
 
-fn create_cloexec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+fn apply_extra_env(cmd: &mut Command, extra_env: &[(String, String)], key_env: &[String]) {
+    for (key, value) in extra_env {
+        if key.is_empty()
+            || key.contains('=')
+            || key.contains('\0')
+            || value.contains('\0')
+            || key_env.iter().any(|secret| secret == key)
+        {
+            continue;
+        }
+        cmd.env(key, value);
+    }
+}
+
+pub(crate) fn create_cloexec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     #[cfg(target_os = "linux")]
     {
         use rustix::pipe::{PipeFlags, pipe_with};
@@ -311,7 +340,7 @@ fn create_cloexec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     }
 }
 
-fn spawn_wrapped(wrapped: &mut CommandWrap) -> io::Result<Box<dyn ChildWrapper>> {
+pub(crate) fn spawn_wrapped(wrapped: &mut CommandWrap) -> io::Result<Box<dyn ChildWrapper>> {
     #[cfg(not(target_os = "linux"))]
     let _guard = PIPE_SPAWN_LOCK
         .read()
@@ -319,7 +348,7 @@ fn spawn_wrapped(wrapped: &mut CommandWrap) -> io::Result<Box<dyn ChildWrapper>>
     wrapped.spawn()
 }
 
-fn set_nonblocking(fd: &OwnedFd) -> io::Result<()> {
+pub(crate) fn set_nonblocking(fd: &OwnedFd) -> io::Result<()> {
     let flags = fcntl_getfl(fd.as_fd()).map_err(io::Error::from)?;
     fcntl_setfl(fd.as_fd(), flags | OFlags::NONBLOCK).map_err(io::Error::from)
 }
@@ -377,6 +406,76 @@ mod tests {
             clamped_default.effective_timeout(Duration::ZERO),
             Duration::from_secs(10)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn active_pgid_tracker_waits_for_spawn_guard_and_revokes_before_teardown_finishes()
+    -> io::Result<()> {
+        // 1a. `contains()` blocks while a spawn is in flight and returns `false` on dropped spawn.
+        let tracker = ActivePgidTracker::new();
+        let dropped_spawn = tracker.begin_spawn();
+        let t_drop = tracker.clone();
+        let drop_waiter = thread::spawn(move || t_drop.contains(42_424));
+        thread::sleep(Duration::from_millis(20));
+        assert!(!drop_waiter.is_finished());
+        drop(dropped_spawn);
+        assert!(!drop_waiter.join().expect("drop waiter thread panicked"));
+
+        // 1b. `contains()` blocks while a spawn is in flight and returns `true` on `commit()`.
+        let committed_spawn = tracker.begin_spawn();
+        let t_commit = tracker.clone();
+        let commit_waiter = thread::spawn(move || t_commit.contains(42_425));
+        thread::sleep(Duration::from_millis(20));
+        assert!(!commit_waiter.is_finished());
+        let _ = committed_spawn.commit(42_425);
+        assert!(commit_waiter.join().expect("commit waiter thread panicked"));
+        tracker.remove(42_425);
+
+        // 2. Synchronize `bash` until `trap '' TERM` is installed, then verify
+        // `teardown_and_reap` revokes PGID at entry while the 500 ms grace is still running.
+        let dir = tempdir()?;
+        let ready_tmp = dir.path().join("trap.ready.tmp");
+        let ready_file = dir.path().join("trap.ready");
+        let script = format!(
+            "trap '' TERM; : > '{}' && mv '{}' '{}'; sleep 10",
+            ready_tmp.display(),
+            ready_tmp.display(),
+            ready_file.display(),
+        );
+        let spawn2 = tracker.begin_spawn();
+        let mut cmd = Command::new("bash");
+        cmd.args(["-c", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut wrapped = CommandWrap::from(cmd);
+        wrapped.wrap(ProcessSession);
+        let child = spawn_wrapped(&mut wrapped)?;
+        let mut guard = ChildGuard::new(child, Some(spawn2))?;
+        let pgid = guard.pgid.as_raw_nonzero().get();
+        drop(wrapped);
+
+        let ready_deadline = Instant::now() + Duration::from_secs(3);
+        while !ready_file.exists() && Instant::now() < ready_deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ready_file.exists(), "timed out waiting for SIGTERM trap");
+
+        assert!(tracker.contains(pgid));
+        let t2 = tracker.clone();
+        let teardown = thread::spawn(move || guard.teardown_and_reap(false));
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while t2.contains(pgid) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!t2.contains(pgid), "PGID not revoked at start of teardown");
+        assert!(
+            !teardown.is_finished(),
+            "PGID should be revoked before SIGTERM grace period completes"
+        );
+        let _ = teardown.join().expect("teardown thread panicked")?;
+        assert!(tracker.is_empty());
         Ok(())
     }
 }

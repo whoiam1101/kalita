@@ -136,6 +136,36 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         self.drive_inner(drive, &mut on_event)
     }
 
+    /// Submit a human message paired atomically with an untrusted `human: false`
+    /// harness note (such as project memory auto-context) before `Record::Ask`,
+    /// preserving `VERSION = 1`, `same_start`, and `edited = false`.
+    pub fn run_user_with_note(
+        &mut self,
+        text: String,
+        item: Json,
+        note_text: String,
+        note_item: Json,
+        mut on_event: impl FnMut(Event),
+    ) -> Result<(), HostError> {
+        self.ensure_not_poisoned()?;
+        let mut drive = DriveState {
+            turn_ran: true,
+            ..DriveState::default()
+        };
+        self.submit_turn_input(
+            Input::UserWithNote {
+                text,
+                item,
+                note_text,
+                note_item,
+            },
+            true,
+            &mut drive,
+            &mut on_event,
+        )?;
+        self.drive_inner(drive, &mut on_event)
+    }
+
     /// Apply a direct context edit while idle. Returns `true` if a `Record::Edit` was saved.
     pub fn edit(
         &mut self,
@@ -303,19 +333,23 @@ impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
         drive: &mut DriveState,
         on_event: &mut impl FnMut(Event),
     ) -> Result<(), HostError> {
+        self.submit_turn_input(Input::User { text, item, human }, human, drive, on_event)
+    }
+
+    fn submit_turn_input(
+        &mut self,
+        input: Input,
+        human: bool,
+        drive: &mut DriveState,
+        on_event: &mut impl FnMut(Event),
+    ) -> Result<(), HostError> {
         if self.core.state().phase == Phase::Idle && self.is_cache_cold() {
             drive.cold_unloaded = self.run_idle_unload(on_event)?.is_some();
         }
         if human {
             self.overflow_retried = false;
         }
-        let _ = self.apply_input(
-            Input::User { text, item, human },
-            false,
-            None,
-            &mut drive.last_stop_overflow,
-            on_event,
-        )?;
+        let _ = self.apply_input(input, false, None, &mut drive.last_stop_overflow, on_event)?;
         Ok(())
     }
 

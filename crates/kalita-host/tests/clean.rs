@@ -39,35 +39,46 @@ fn mkfifo(path: &Path) -> io::Result<()> {
 fn empty_options_returns_nothing_selected_and_helpers_work() {
     let empty = CleanOptions::default();
     assert!(empty.is_empty());
+    assert!(!empty.any());
     assert!(!empty.effective_cache());
     assert!(!empty.effective_sessions());
+    assert!(!empty.effective_memory());
 
     let only_cache = CleanOptions {
         cache: true,
-        sessions: false,
-        all: false,
+        ..CleanOptions::default()
     };
-    assert!(!only_cache.is_empty());
+    assert!(only_cache.any());
     assert!(only_cache.effective_cache());
     assert!(!only_cache.effective_sessions());
+    assert!(!only_cache.effective_memory());
 
     let only_sessions = CleanOptions {
-        cache: false,
         sessions: true,
-        all: false,
+        ..CleanOptions::default()
     };
-    assert!(!only_sessions.is_empty());
+    assert!(only_sessions.any());
     assert!(!only_sessions.effective_cache());
     assert!(only_sessions.effective_sessions());
+    assert!(!only_sessions.effective_memory());
+
+    let only_memory = CleanOptions {
+        memory: true,
+        ..CleanOptions::default()
+    };
+    assert!(only_memory.any());
+    assert!(!only_memory.effective_cache());
+    assert!(!only_memory.effective_sessions());
+    assert!(only_memory.effective_memory());
 
     let all = CleanOptions {
-        cache: false,
-        sessions: false,
         all: true,
+        ..CleanOptions::default()
     };
-    assert!(!all.is_empty());
+    assert!(all.any());
     assert!(all.effective_cache());
     assert!(all.effective_sessions());
+    assert!(all.effective_memory());
 
     let dir = tempdir().expect("tempdir");
     assert!(matches!(
@@ -106,8 +117,7 @@ fn cache_only_deletes_cache_and_preserves_sessions_config_and_gitignore() -> Tes
         report,
         CleanReport {
             removed_cache: true,
-            removed_sessions: Vec::new(),
-            skipped_active_sessions: Vec::new(),
+            ..CleanReport::default()
         }
     );
 
@@ -148,9 +158,8 @@ fn sessions_only_deletes_unlocked_sessions_and_preserves_cache_and_config() -> T
     assert_eq!(
         report,
         CleanReport {
-            removed_cache: false,
             removed_sessions: vec!["sess_a".to_owned(), "sess_b".to_owned()],
-            skipped_active_sessions: Vec::new(),
+            ..CleanReport::default()
         }
     );
 
@@ -182,7 +191,7 @@ fn all_deletes_cache_and_sessions_while_preserving_config_and_gitignore() -> Tes
         CleanReport {
             removed_cache: true,
             removed_sessions: vec!["sess_a".to_owned(), "sess_b".to_owned()],
-            skipped_active_sessions: Vec::new(),
+            ..CleanReport::default()
         }
     );
 
@@ -241,9 +250,8 @@ fn active_locked_session_is_skipped_intact_while_unlocked_siblings_are_removed()
     assert_eq!(
         after,
         CleanReport {
-            removed_cache: false,
             removed_sessions: vec!["sess_active".to_owned()],
-            skipped_active_sessions: Vec::new(),
+            ..CleanReport::default()
         }
     );
     assert!(!dir.path().join(".kalita/sessions").exists());
@@ -430,7 +438,7 @@ fn symlinks_inside_cache_and_sessions_are_unlinked_without_following() -> TestRe
         CleanReport {
             removed_cache: true,
             removed_sessions: vec!["s_with_links".to_owned()],
-            skipped_active_sessions: Vec::new(),
+            ..CleanReport::default()
         }
     );
 

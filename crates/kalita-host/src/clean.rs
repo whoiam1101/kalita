@@ -1,15 +1,16 @@
 /*!
  * Symlink-safe, FD-pinned, `flock`-aware project cleanup for `<project>/.kalita/`
- * (`cache/` and unlocked `sessions/<id>/`) that never follows symlinks, skips
- * active locked sessions, enforces recursion depth caps, and preserves
- * `.kalita/config.toml` and `.kalita/.gitignore`.
+ * (`cache/`, unlocked `sessions/<id>/`, and unlocked `memory/`) that never
+ * follows symlinks, skips active locked targets, enforces recursion depth caps,
+ * and preserves `.kalita/config.toml` and `.kalita/.gitignore`.
  */
 mod fs_ops;
 
 use fs_ops::{
-    LOCK_FILE, LOCK_FILE_CSTR, SessionLockOutcome, ensure_owner_rwx, io_err, join_cstr_path,
+    DirLockOutcome, MEMORY_LOCK_FILE, MEMORY_LOCK_FILE_CSTR, SESSION_LOCK_FILE,
+    SESSION_LOCK_FILE_CSTR, ensure_owner_rwx, io_err, join_cstr_path,
     open_child_dir_or_unlink_non_dir, open_dir_nofollow, open_root_dir, read_dir_entries,
-    remove_dir_contents, stat_type_nofollow, try_acquire_session_lock, unlink_ignoring_noent,
+    remove_dir_contents, stat_type_nofollow, try_acquire_dir_lock, unlink_ignoring_noent,
 };
 use kalita_core::sanitize::sanitize_single_line;
 use rustix::{
@@ -24,18 +25,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Maximum subdirectory nesting depth traversed inside `cache/` or a session directory.
+/// Maximum subdirectory nesting depth traversed inside `cache/`, `memory/`, or a session directory.
 pub const MAX_CLEAN_DEPTH: usize = 64;
 
 const DOT_KALITA_DIR: &str = ".kalita";
 const CACHE_DIR: &str = "cache";
 const SESSIONS_DIR: &str = "sessions";
+const MEMORY_DIR: &str = "memory";
 
 /// Targets selected for [`clean_project`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CleanOptions {
     pub cache: bool,
     pub sessions: bool,
+    pub memory: bool,
     pub all: bool,
 }
 
@@ -52,10 +55,22 @@ impl CleanOptions {
         self.all || self.sessions
     }
 
+    /// True when unlocked `.kalita/memory/` should be removed.
+    #[must_use]
+    pub const fn effective_memory(&self) -> bool {
+        self.all || self.memory
+    }
+
+    /// True when at least one cleanup target is selected.
+    #[must_use]
+    pub const fn any(&self) -> bool {
+        self.effective_cache() || self.effective_sessions() || self.effective_memory()
+    }
+
     /// True when no cleanup target is selected.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        !self.effective_cache() && !self.effective_sessions()
+        !self.any()
     }
 }
 
@@ -68,15 +83,19 @@ pub struct CleanReport {
     pub removed_sessions: Vec<String>,
     /// Lexicographically sorted IDs of active locked sessions skipped without modification.
     pub skipped_active_sessions: Vec<String>,
+    /// True if `.kalita/memory/` existed and was removed.
+    pub removed_memory: bool,
+    /// True if `.kalita/memory/` was skipped because `memory.lock` was held by an active process.
+    pub skipped_active_memory: bool,
 }
 
 /// Typed errors returned by [`clean_project`].
 #[derive(Debug)]
 pub enum CleanError {
-    /// Caller passed an empty [`CleanOptions`] with neither `cache`, `sessions`, nor `all`.
+    /// Caller passed an empty [`CleanOptions`] with none of `cache`, `sessions`, `memory`, or `all`.
     NothingSelected,
     /// Refused to follow a symlink at `.kalita`, `.kalita/cache`, `.kalita/sessions`,
-    /// or `.kalita/sessions/<id>/session.lock`.
+    /// `.kalita/memory`, or a lock file (`session.lock` / `memory.lock`).
     Symlink { path: PathBuf },
     /// Expected a directory at `path`, but found a non-directory entry.
     NotDirectory { path: PathBuf },
@@ -92,7 +111,7 @@ impl fmt::Display for CleanError {
             Self::NothingSelected => {
                 write!(
                     f,
-                    "no cleanup target selected (select cache, sessions, or all)"
+                    "no cleanup target selected (select cache, sessions, memory, or all)"
                 )
             }
             Self::Symlink { path } => {
@@ -125,9 +144,9 @@ impl Error for CleanError {
     }
 }
 
-/// Clean selected ephemeral artifacts under `<project_root>/.kalita/` without
-/// following symlinks or disturbing active locked sessions, `.kalita/config.toml`,
-/// or `.kalita/.gitignore`.
+/// Clean selected ephemeral or project-memory artifacts under `<project_root>/.kalita/`
+/// without following symlinks or disturbing active locked sessions/memory,
+/// `.kalita/config.toml`, or `.kalita/.gitignore`.
 pub fn clean_project(
     project_root: impl AsRef<Path>,
     options: CleanOptions,
@@ -154,6 +173,10 @@ pub fn clean_project(
         clean_sessions(kalita_fd.as_fd(), &kalita_path, &mut report)?;
     }
 
+    if options.effective_memory() {
+        clean_memory(kalita_fd.as_fd(), &kalita_path, &mut report)?;
+    }
+
     report.removed_sessions.sort();
     report.skipped_active_sessions.sort();
     Ok(report)
@@ -170,6 +193,37 @@ fn clean_cache(kalita_fd: BorrowedFd<'_>, kalita_path: &Path) -> Result<bool, Cl
     drop(cache_fd);
     unlink_ignoring_noent(kalita_fd, CACHE_DIR, AtFlags::REMOVEDIR, &cache_path)?;
     Ok(true)
+}
+
+enum LockedDirOutcome {
+    Removed,
+    SkippedActive,
+    Vanished,
+}
+
+fn clean_memory(
+    kalita_fd: BorrowedFd<'_>,
+    kalita_path: &Path,
+    report: &mut CleanReport,
+) -> Result<(), CleanError> {
+    let memory_path = kalita_path.join(MEMORY_DIR);
+    let Some(memory_fd) = open_dir_nofollow(kalita_fd, MEMORY_DIR, &memory_path)? else {
+        return Ok(());
+    };
+
+    match clean_locked_dir(
+        kalita_fd,
+        memory_fd,
+        c"memory",
+        &memory_path,
+        MEMORY_LOCK_FILE,
+        MEMORY_LOCK_FILE_CSTR,
+    )? {
+        LockedDirOutcome::Removed => report.removed_memory = true,
+        LockedDirOutcome::SkippedActive => report.skipped_active_memory = true,
+        LockedDirOutcome::Vanished => {}
+    }
+    Ok(())
 }
 
 fn clean_sessions(
@@ -206,54 +260,18 @@ fn clean_sessions(
         };
 
         let display_name = name.to_string_lossy().into_owned();
-        let lock = match try_acquire_session_lock(entry_fd.as_fd(), &child_path)? {
-            SessionLockOutcome::Acquired(lock) => lock,
-            SessionLockOutcome::Contended => {
-                drop(entry_fd);
-                report.skipped_active_sessions.push(display_name);
-                continue;
-            }
-            SessionLockOutcome::Vanished => {
-                drop(entry_fd);
-                continue;
-            }
-        };
-
-        // Only restore owner rwx after acquiring the verified `session.lock`, so
-        // unreadable/read-only session dirs without a lock still fail closed.
-        if let Err(err) = ensure_owner_rwx(entry_fd.as_fd(), &child_path) {
-            cleanup_created_lock(entry_fd.as_fd(), lock.created);
-            drop(lock.fd);
-            drop(entry_fd);
-            return Err(err);
-        }
-
-        // Keep `session.lock` linked at depth 0 while deleting all sibling entries so
-        // concurrent processes observe the live locked inode until teardown completes.
-        if let Err(err) =
-            remove_dir_contents(entry_fd.as_fd(), &child_path, 0, Some(LOCK_FILE_CSTR))
-        {
-            cleanup_created_lock(entry_fd.as_fd(), lock.created);
-            drop(entry_fd);
-            drop(lock.fd);
-            if is_dir_not_empty(&err) {
-                report.skipped_active_sessions.push(display_name);
-                continue;
-            }
-            return Err(err);
-        }
-
-        let lock_path = child_path.join(LOCK_FILE);
-        unlink_ignoring_noent(entry_fd.as_fd(), LOCK_FILE, AtFlags::empty(), &lock_path)?;
-        drop(entry_fd);
-        finish_session_removal(
+        match clean_locked_dir(
             sessions_fd.as_fd(),
+            entry_fd,
             name.as_c_str(),
             &child_path,
-            display_name,
-            lock.fd,
-            report,
-        )?;
+            SESSION_LOCK_FILE,
+            SESSION_LOCK_FILE_CSTR,
+        )? {
+            LockedDirOutcome::Removed => report.removed_sessions.push(display_name),
+            LockedDirOutcome::SkippedActive => report.skipped_active_sessions.push(display_name),
+            LockedDirOutcome::Vanished => {}
+        }
     }
 
     drop(sessions_fd);
@@ -268,28 +286,70 @@ fn clean_sessions(
     Ok(())
 }
 
-/// Remove the emptied session directory while keeping `lock_fd` alive until the
-/// `REMOVEDIR` completes; tolerate `ENOTEMPTY`/`EEXIST` if a concurrent opener
-/// recreated `session.lock` in the post-unlink window.
-fn finish_session_removal(
-    sessions_fd: BorrowedFd<'_>,
+/// Lock `lock_file` under `dir_fd`, delete siblings while keeping `lock_file`
+/// linked, unlink `lock_file`, and remove the emptied directory while holding
+/// the lock FD until `REMOVEDIR` completes.
+fn clean_locked_dir(
+    parent_fd: BorrowedFd<'_>,
+    dir_fd: OwnedFd,
+    dir_name: &CStr,
+    dir_path: &Path,
+    lock_file: &str,
+    lock_file_cstr: &CStr,
+) -> Result<LockedDirOutcome, CleanError> {
+    let lock = match try_acquire_dir_lock(dir_fd.as_fd(), dir_path, lock_file)? {
+        DirLockOutcome::Acquired(lock) => lock,
+        DirLockOutcome::Contended => {
+            drop(dir_fd);
+            return Ok(LockedDirOutcome::SkippedActive);
+        }
+        DirLockOutcome::Vanished => {
+            drop(dir_fd);
+            return Ok(LockedDirOutcome::Vanished);
+        }
+    };
+
+    // Only restore owner rwx after acquiring the verified lock file, so
+    // unreadable/read-only directories without a lock still fail closed.
+    if let Err(err) = ensure_owner_rwx(dir_fd.as_fd(), dir_path) {
+        cleanup_created_lock(dir_fd.as_fd(), lock_file, lock.created);
+        drop(lock.fd);
+        drop(dir_fd);
+        return Err(err);
+    }
+
+    // Keep the lock file linked at depth 0 while deleting all sibling entries so
+    // concurrent processes observe the live locked inode until teardown completes.
+    if let Err(err) = remove_dir_contents(dir_fd.as_fd(), dir_path, 0, Some(lock_file_cstr)) {
+        cleanup_created_lock(dir_fd.as_fd(), lock_file, lock.created);
+        drop(dir_fd);
+        drop(lock.fd);
+        if is_dir_not_empty(&err) {
+            return Ok(LockedDirOutcome::SkippedActive);
+        }
+        return Err(err);
+    }
+
+    let lock_path = dir_path.join(lock_file);
+    unlink_ignoring_noent(dir_fd.as_fd(), lock_file, AtFlags::empty(), &lock_path)?;
+    drop(dir_fd);
+    finish_locked_dir_removal(parent_fd, dir_name, dir_path, lock.fd)
+}
+
+/// Remove the emptied directory while keeping `lock_fd` alive until `REMOVEDIR`
+/// completes; tolerate `ENOTEMPTY`/`EEXIST` if a concurrent opener recreated
+/// the lock file in the post-unlink window.
+fn finish_locked_dir_removal(
+    parent_fd: BorrowedFd<'_>,
     name: &CStr,
     child_path: &Path,
-    display_name: String,
     lock_fd: OwnedFd,
-    report: &mut CleanReport,
-) -> Result<(), CleanError> {
-    let res = retry_on_intr(|| unlinkat(sessions_fd, name, AtFlags::REMOVEDIR));
+) -> Result<LockedDirOutcome, CleanError> {
+    let res = retry_on_intr(|| unlinkat(parent_fd, name, AtFlags::REMOVEDIR));
     drop(lock_fd);
     match res {
-        Ok(()) | Err(Errno::NOENT) => {
-            report.removed_sessions.push(display_name);
-            Ok(())
-        }
-        Err(Errno::NOTEMPTY | Errno::EXIST) => {
-            report.skipped_active_sessions.push(display_name);
-            Ok(())
-        }
+        Ok(()) | Err(Errno::NOENT) => Ok(LockedDirOutcome::Removed),
+        Err(Errno::NOTEMPTY | Errno::EXIST) => Ok(LockedDirOutcome::SkippedActive),
         Err(err) => Err(io_err(child_path, err)),
     }
 }
@@ -305,9 +365,9 @@ fn is_dir_not_empty(err: &CleanError) -> bool {
     )
 }
 
-fn cleanup_created_lock(session_fd: BorrowedFd<'_>, created: bool) {
+fn cleanup_created_lock(dir_fd: BorrowedFd<'_>, lock_file: &str, created: bool) {
     if created {
-        let _ = retry_on_intr(|| unlinkat(session_fd, LOCK_FILE, AtFlags::empty()));
+        let _ = retry_on_intr(|| unlinkat(dir_fd, lock_file, AtFlags::empty()));
     }
 }
 
@@ -340,24 +400,10 @@ mod tests {
             Mode::empty(),
         )?;
 
-        let mut report = CleanReport::default();
-        finish_session_removal(
-            sessions_fd.as_fd(),
-            c"s_raced",
-            &raced_path,
-            "s_raced".to_owned(),
-            dummy_lock_fd,
-            &mut report,
-        )?;
+        let outcome =
+            finish_locked_dir_removal(sessions_fd.as_fd(), c"s_raced", &raced_path, dummy_lock_fd)?;
 
-        assert_eq!(
-            report,
-            CleanReport {
-                removed_cache: false,
-                removed_sessions: Vec::new(),
-                skipped_active_sessions: vec!["s_raced".to_owned()],
-            }
-        );
+        assert!(matches!(outcome, LockedDirOutcome::SkippedActive));
         assert!(raced_path.is_dir());
         assert_eq!(fs::read(&recreated_lock)?, b"recreated-by-concurrent-open");
 

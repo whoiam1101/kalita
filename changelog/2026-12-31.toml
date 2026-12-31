@@ -16,3 +16,12 @@ details = [
   "Store sharded append-only JSONL events, optional snapshot compaction, and rebuildable cache/memory.idx with 0700/0600 permissions, flock locking, and crash-safe folding.",
   "Add pure safe Rust hybrid search (file anchors, BM25/trigrams, 1-2 hop traversal), supersedes history chains, stale detection, secret redaction, and sanitized graph/DOT/Mermaid/JSON views.",
 ]
+
+[[feat]]
+scope = "host"
+summary = "Add hardened host git, FD-pinned file anchors, memory cleanup, and PGID tracking"
+details = [
+  "Run host git with key_env scrubbing, neutralized hooks/drivers/GPG/lazy-fetch settings, timeout, output cap, and process-group teardown.",
+  "Resolve and hash project-relative file anchors via openat(O_NOFOLLOW | O_NONBLOCK) and fstat(S_ISREG) with size caps, rejecting .., symlinks, and .kalita/.",
+  "Support lock-aware .kalita/memory/ cleanup, BashRunner ActivePgidTracker + extra_env, and Host::run_user_with_note for cache-safe auto-context.",
+]

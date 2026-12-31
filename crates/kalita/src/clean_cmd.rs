@@ -1,6 +1,6 @@
 /*!
  * Execution of the `kalita clean` subcommand with sanitized status reporting
- * and non-zero exit when cleanup fails or skips actively locked sessions.
+ * and non-zero exit when cleanup fails or skips actively locked sessions or memory.
  */
 use crate::{cli::CleanArgs, ui};
 use kalita_core::sanitize::sanitize_single_line;
@@ -37,6 +37,7 @@ pub fn execute(args: &CleanArgs) -> u8 {
     };
 
     let mut reported_any = false;
+    let mut skipped_any = false;
     if report.removed_cache {
         ui::write_status("removed .kalita/cache/");
         reported_any = true;
@@ -54,6 +55,10 @@ pub fn execute(args: &CleanArgs) -> u8 {
         ));
         reported_any = true;
     }
+    if report.removed_memory {
+        ui::write_status("removed .kalita/memory/");
+        reported_any = true;
+    }
     if !report.skipped_active_sessions.is_empty() {
         let names: Vec<String> = report
             .skipped_active_sessions
@@ -65,6 +70,13 @@ pub fn execute(args: &CleanArgs) -> u8 {
             names.len(),
             names.join(", ")
         ));
+        skipped_any = true;
+    }
+    if report.skipped_active_memory {
+        ui::write_status("skipped active .kalita/memory/");
+        skipped_any = true;
+    }
+    if skipped_any {
         return ui::EXIT_ERROR;
     }
     if !reported_any {

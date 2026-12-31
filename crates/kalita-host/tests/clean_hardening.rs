@@ -233,7 +233,7 @@ fn read_only_files_and_subdirs_clean_cleanly_while_readonly_session_without_lock
         CleanReport {
             removed_cache: true,
             removed_sessions: vec!["s_ro".to_owned()],
-            skipped_active_sessions: Vec::new(),
+            ..CleanReport::default()
         }
     );
     assert!(!project.join(".kalita/cache").exists());

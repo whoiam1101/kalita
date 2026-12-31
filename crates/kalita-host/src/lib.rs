@@ -1,15 +1,18 @@
 /*!
  * Public entry point of `kalita-host`: user/project configuration trust
  * boundaries, external repository trust store, optional manual approval gate,
- * symlink-safe project cleanup, per-session directory layout, durable
- * `journal.jsonl` WAL, symlink-safe `transcript.json` mirror, journal-folded
- * context unloading planner, session host loop, child process environment
- * scrubbing, and the portable `bash` command runner.
+ * symlink-safe project cleanup, safe FD-pinned file-anchor hashing, defensive
+ * host `git` helpers, per-session directory layout, durable `journal.jsonl`
+ * WAL, symlink-safe `transcript.json` mirror, journal-folded context unloading
+ * planner, session host loop, child process environment scrubbing, and the
+ * portable `bash` command runner.
  */
+pub mod anchor;
 pub mod approval;
 pub mod clean;
 pub mod config;
 pub mod env;
+pub mod git;
 pub mod host;
 pub mod journal;
 pub mod layout;
@@ -18,6 +21,10 @@ pub mod transcript;
 pub mod trust;
 pub(crate) mod unload;
 
+pub use anchor::{
+    AnchorError, AnchoredFile, DEFAULT_MAX_ANCHOR_BYTES, hash_project_anchors,
+    resolve_and_hash_anchor,
+};
 pub use approval::{
     ApprovalDecision, ApprovalRequest, Approver, ManualGate, NonInteractiveApprover,
 };
@@ -31,6 +38,10 @@ pub use config::{
     user_config_path_from,
 };
 pub use env::scrub_key_env;
+pub use git::{
+    DEFAULT_GIT_MAX_OUTPUT_BYTES, DEFAULT_GIT_TIMEOUT, GitCommit, GitError, git_changed_files,
+    git_commits_since, git_head_commit,
+};
 pub use host::{
     DEFAULT_CACHE_MISS_THRESHOLD, DEFAULT_MAX_INLINE_OUTPUT_BYTES, Host, HostConfig,
     HostController, HostError,
@@ -38,8 +49,8 @@ pub use host::{
 pub use journal::{Journal, JournalError, OpenedJournal};
 pub use layout::{SessionLayout, ensure_kalita_gitignore, validate_session_id};
 pub use runner::{
-    BashRunner, DEFAULT_MAX_COMMAND_BYTES, DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_MAX_TIMEOUT,
-    DEFAULT_TIMEOUT, RunnerConfig,
+    ActivePgidTracker, BashRunner, DEFAULT_MAX_COMMAND_BYTES, DEFAULT_MAX_OUTPUT_BYTES,
+    DEFAULT_MAX_TIMEOUT, DEFAULT_TIMEOUT, RunnerConfig,
 };
 pub use transcript::{
     DEFAULT_MAX_TRANSCRIPT_BYTES, DEFAULT_MAX_TRANSCRIPT_DEPTH, TranscriptConfig, TranscriptError,

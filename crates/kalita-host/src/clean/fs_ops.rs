@@ -1,8 +1,8 @@
 /*!
  * Low-level FD-pinned filesystem helpers for `kalita_host::clean`: symlink-safe
- * directory traversal, two-phase `session.lock` creation and post-`flock` inode
- * verification, read-only directory permission restoration via `fchmod`, and
- * depth-bounded recursive deletion.
+ * directory traversal, two-phase lock-file (`session.lock` / `memory.lock`)
+ * creation and post-`flock` inode verification, read-only directory permission
+ * restoration via `fchmod`, and depth-bounded recursive deletion.
  */
 use super::{CleanError, MAX_CLEAN_DEPTH};
 use rustix::{
@@ -21,25 +21,27 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) const LOCK_FILE: &str = "session.lock";
-pub(super) const LOCK_FILE_CSTR: &CStr = c"session.lock";
+pub(super) const SESSION_LOCK_FILE: &str = "session.lock";
+pub(super) const SESSION_LOCK_FILE_CSTR: &CStr = c"session.lock";
+pub(super) const MEMORY_LOCK_FILE: &str = "memory.lock";
+pub(super) const MEMORY_LOCK_FILE_CSTR: &CStr = c"memory.lock";
 
 const MAX_LOCK_OPEN_RETRIES: usize = 4;
 
-/// Verified exclusive lock handle on a session's `session.lock`.
-pub(super) struct AcquiredSessionLock {
+/// Verified exclusive lock handle on a directory's lock file (`session.lock` or `memory.lock`).
+pub(super) struct AcquiredDirLock {
     pub(super) fd: OwnedFd,
-    /// True when cleanup created `session.lock` itself via `O_CREAT | O_EXCL`.
+    /// True when cleanup created the lock file itself via `O_CREAT | O_EXCL`.
     pub(super) created: bool,
 }
 
-/// Three-way outcome of probing and locking a session directory's `session.lock`.
-pub(super) enum SessionLockOutcome {
+/// Three-way outcome of probing and locking a directory's lock file.
+pub(super) enum DirLockOutcome {
     /// Exclusive `flock` acquired and verified against the live directory entry inode.
-    Acquired(AcquiredSessionLock),
+    Acquired(AcquiredDirLock),
     /// Held by an active process or raced with concurrent lock replacement.
     Contended,
-    /// Parent session directory disappeared concurrently while opening `session.lock`.
+    /// Parent directory disappeared concurrently while opening the lock file.
     Vanished,
 }
 
@@ -49,18 +51,19 @@ enum LockOpen {
     Vanished,
 }
 
-/// Acquire an exclusive non-blocking `flock` on `session.lock` under `session_fd`
-/// and verify post-lock that the live directory entry still points to the same
+/// Acquire an exclusive non-blocking `flock` on `lock_file` under `dir_fd` and
+/// verify post-lock that the live directory entry still points to the same
 /// regular-file inode (`st_dev`, `st_ino`).
-pub(super) fn try_acquire_session_lock(
-    session_fd: BorrowedFd<'_>,
-    session_path: &Path,
-) -> Result<SessionLockOutcome, CleanError> {
-    let lock_path = session_path.join(LOCK_FILE);
-    let (lock_fd, created) = match open_or_create_lock_file(session_fd, &lock_path)? {
+pub(super) fn try_acquire_dir_lock(
+    dir_fd: BorrowedFd<'_>,
+    dir_path: &Path,
+    lock_file: &str,
+) -> Result<DirLockOutcome, CleanError> {
+    let lock_path = dir_path.join(lock_file);
+    let (lock_fd, created) = match open_or_create_lock_file(dir_fd, lock_file, &lock_path)? {
         LockOpen::Opened(fd, created) => (fd, created),
-        LockOpen::Contended => return Ok(SessionLockOutcome::Contended),
-        LockOpen::Vanished => return Ok(SessionLockOutcome::Vanished),
+        LockOpen::Contended => return Ok(DirLockOutcome::Contended),
+        LockOpen::Vanished => return Ok(DirLockOutcome::Vanished),
     };
 
     let fd_stat = fstat(lock_fd.as_fd()).map_err(|err| io_err(&lock_path, err))?;
@@ -69,7 +72,7 @@ pub(super) fn try_acquire_session_lock(
             &lock_path,
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "session.lock is not a regular file",
+                format!("{lock_file} is not a regular file"),
             ),
         ));
     }
@@ -77,36 +80,36 @@ pub(super) fn try_acquire_session_lock(
     match retry_on_intr(|| flock(lock_fd.as_fd(), FlockOperation::NonBlockingLockExclusive)) {
         Ok(()) => {}
         Err(err) if err == Errno::WOULDBLOCK || err == Errno::AGAIN => {
-            return Ok(SessionLockOutcome::Contended);
+            return Ok(DirLockOutcome::Contended);
         }
         Err(err) => return Err(io_err(&lock_path, err)),
     }
 
-    // Re-stat `session.lock` after `flock` succeeds to ensure we locked the live
+    // Re-stat the lock file after `flock` succeeds to ensure we locked the live
     // directory entry rather than an unlinked or replaced inode.
-    let live_stat = match retry_on_intr(|| statat(session_fd, LOCK_FILE, AtFlags::SYMLINK_NOFOLLOW))
-    {
+    let live_stat = match retry_on_intr(|| statat(dir_fd, lock_file, AtFlags::SYMLINK_NOFOLLOW)) {
         Ok(st) => st,
-        Err(Errno::NOENT) => return Ok(SessionLockOutcome::Contended),
+        Err(Errno::NOENT) => return Ok(DirLockOutcome::Contended),
         Err(err) => return Err(io_err(&lock_path, err)),
     };
     if FileType::from_raw_mode(live_stat.st_mode) != FileType::RegularFile
         || live_stat.st_dev != fd_stat.st_dev
         || live_stat.st_ino != fd_stat.st_ino
     {
-        return Ok(SessionLockOutcome::Contended);
+        return Ok(DirLockOutcome::Contended);
     }
 
-    Ok(SessionLockOutcome::Acquired(AcquiredSessionLock {
+    Ok(DirLockOutcome::Acquired(AcquiredDirLock {
         fd: lock_fd,
         created,
     }))
 }
 
-/// Open an existing `session.lock` without `O_CREAT` first, falling back to
+/// Open an existing lock file without `O_CREAT` first, falling back to
 /// `O_CREAT | O_EXCL` on `ENOENT` so cleanup knows whether it created the file.
 fn open_or_create_lock_file(
-    session_fd: BorrowedFd<'_>,
+    dir_fd: BorrowedFd<'_>,
+    lock_file: &str,
     lock_path: &Path,
 ) -> Result<LockOpen, CleanError> {
     let base_flags =
@@ -115,7 +118,7 @@ fn open_or_create_lock_file(
     let mode_0600 = Mode::from_raw_mode(0o600);
 
     for _ in 0..MAX_LOCK_OPEN_RETRIES {
-        match retry_on_intr(|| openat(session_fd, LOCK_FILE, base_flags, Mode::empty())) {
+        match retry_on_intr(|| openat(dir_fd, lock_file, base_flags, Mode::empty())) {
             Ok(fd) => return Ok(LockOpen::Opened(fd, false)),
             Err(Errno::NOENT) => {}
             Err(Errno::LOOP) => {
@@ -128,14 +131,14 @@ fn open_or_create_lock_file(
                     lock_path,
                     io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        "session.lock is not a regular file",
+                        format!("{lock_file} is not a regular file"),
                     ),
                 ));
             }
             Err(err) => return Err(io_err(lock_path, err)),
         }
 
-        match retry_on_intr(|| openat(session_fd, LOCK_FILE, create_flags, mode_0600)) {
+        match retry_on_intr(|| openat(dir_fd, lock_file, create_flags, mode_0600)) {
             Ok(fd) => return Ok(LockOpen::Opened(fd, true)),
             Err(Errno::EXIST) => {}
             Err(Errno::NOENT) => return Ok(LockOpen::Vanished),
@@ -166,8 +169,8 @@ pub(super) fn ensure_owner_rwx(dir_fd: BorrowedFd<'_>, dir_path: &Path) -> Resul
 /// Recursively remove all entries inside `dir_fd` up to [`MAX_CLEAN_DEPTH`].
 ///
 /// When `skip_at_root` is `Some(name)`, that direct child entry at `depth == 0`
-/// is left untouched (used to keep `session.lock` linked until sibling entries
-/// are fully deleted).
+/// is left untouched (used to keep `session.lock` / `memory.lock` linked until
+/// sibling entries are fully deleted).
 pub(super) fn remove_dir_contents(
     dir_fd: BorrowedFd<'_>,
     dir_path: &Path,
