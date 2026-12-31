@@ -158,10 +158,11 @@ fn truncate_redacted(redacted: &str, max_bytes: usize, extra_secrets: &[String])
     loop {
         let mut slice = truncate_utf8(redacted, limit);
         if slice.len() < redacted.len() {
+            let redacted_bytes = redacted.as_bytes();
             for prefix_len in (1..REDACTED.len()).rev() {
                 if slice.len() >= prefix_len {
                     let start = slice.len() - prefix_len;
-                    if redacted[start..].starts_with(REDACTED) {
+                    if redacted_bytes[start..].starts_with(REDACTED.as_bytes()) {
                         slice = &slice[..start];
                         break;
                     }
