@@ -335,7 +335,9 @@ validate_install_target "$install_dir"
 
 orig_umask="$(umask)"
 umask 077
-tmp_dir="$(mktemp -d)" || die "failed to create private temporary directory"
+tmp_base="${TMPDIR:-/tmp}"
+tmp_dir="$(mktemp -d -- "${tmp_base%/}/kalita.XXXXXXXXXX")" \
+  || die "failed to create private temporary directory"
 if [ -L "$tmp_dir" ] || [ ! -d "$tmp_dir" ]; then
   die "temporary directory is unsafe"
 fi
