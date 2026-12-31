@@ -367,13 +367,12 @@ mod tests {
         let d6 = TempDir::new()?;
         fs::create_dir_all(d6.path().join(".kalita/sessions/s1"))?;
         let fifo_path = d6.path().join(".kalita/sessions/s1/journal.jsonl");
-        rustix::fs::mknodat(
-            CWD,
-            &fifo_path,
-            FileType::Fifo,
-            Mode::from_raw_mode(0o600),
-            0,
-        )?;
+        let mkfifo_status = process::Command::new("mkfifo")
+            .arg("-m")
+            .arg("600")
+            .arg(&fifo_path)
+            .status()?;
+        assert!(mkfifo_status.success(), "mkfifo failed: {mkfifo_status}");
         let e6 = ensure_resume_session_exists(d6.path(), "s1")
             .err()
             .ok_or("expected fifo error")?;

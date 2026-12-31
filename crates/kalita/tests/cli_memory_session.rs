@@ -19,7 +19,6 @@ use memory_support::{
     MockServer, TestEnv, assert_clean_stderr, extract_tool_result, format_user_config,
     sse_anthropic_bash, sse_anthropic_text, stderr_str, stdout_str,
 };
-use rustix::fs::{CWD, FileType, Mode, mknodat};
 use std::{
     error::Error,
     fs,
@@ -171,13 +170,12 @@ fn external_same_uid_process_outside_bash_is_rejected_by_broker() -> Result<(), 
     let ready_tmp = sync_dir.path().join("sock.ready.tmp");
     let ready_file = sync_dir.path().join("sock.ready");
     let done_fifo = sync_dir.path().join("test.done.fifo");
-    mknodat(
-        CWD,
-        &done_fifo,
-        FileType::Fifo,
-        Mode::from_raw_mode(0o600),
-        0,
-    )?;
+    let mkfifo_status = Command::new("mkfifo")
+        .arg("-m")
+        .arg("600")
+        .arg(&done_fifo)
+        .status()?;
+    assert!(mkfifo_status.success(), "mkfifo failed: {mkfifo_status}");
 
     let bash_script = format!(
         r#"set -e
