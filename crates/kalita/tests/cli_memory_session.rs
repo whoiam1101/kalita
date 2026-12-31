@@ -465,6 +465,11 @@ fn no_memory_flag_disables_broker_shim_and_autocontext_and_ro_exits_refused()
         out_file,
         &cancel,
     )?;
-    assert_eq!(exit, kalita_core::ports::Exit::Code(2));
+    let ro_out = fs::read_to_string(layout.out_dir().join("ro_check.txt")).unwrap_or_default();
+    assert_eq!(
+        exit,
+        kalita_core::ports::Exit::Code(2),
+        "ro_check output: {ro_out}"
+    );
     Ok(())
 }
