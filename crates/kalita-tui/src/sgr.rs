@@ -79,6 +79,17 @@ impl SgrParser {
         }
     }
 
+    /// Take the in-progress line spans while preserving active ECMA-48 escape
+    /// state, `SGR` style, and `pending_cr` across chunk boundaries.
+    #[must_use]
+    pub fn take_current_line(&mut self) -> Option<Line<'static>> {
+        if self.current_spans.is_empty() {
+            None
+        } else {
+            Some(Line::from(std::mem::take(&mut self.current_spans)))
+        }
+    }
+
     /// Flush any remaining in-progress line at EOF and reset active state.
     #[must_use]
     pub fn finish(&mut self) -> Option<Line<'static>> {
