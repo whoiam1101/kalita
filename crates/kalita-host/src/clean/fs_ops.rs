@@ -30,9 +30,17 @@ const MAX_LOCK_OPEN_RETRIES: usize = 4;
 
 /// Verified exclusive lock handle on a directory's lock file (`session.lock` or `memory.lock`).
 pub(super) struct AcquiredDirLock {
-    pub(super) fd: OwnedFd,
+    fd: OwnedFd,
     /// True when cleanup created the lock file itself via `O_CREAT | O_EXCL`.
     pub(super) created: bool,
+}
+
+impl Drop for AcquiredDirLock {
+    fn drop(&mut self) {
+        // Explicitly unlock before closing so a concurrent `fork()` -> `exec()`
+        // in another thread cannot briefly pin the flock via an inherited FD.
+        let _ = retry_on_intr(|| flock(self.fd.as_fd(), FlockOperation::Unlock));
+    }
 }
 
 /// Three-way outcome of probing and locking a directory's lock file.
@@ -84,6 +92,10 @@ pub(super) fn try_acquire_dir_lock(
         }
         Err(err) => return Err(io_err(&lock_path, err)),
     }
+    let lock = AcquiredDirLock {
+        fd: lock_fd,
+        created,
+    };
 
     // Re-stat the lock file after `flock` succeeds to ensure we locked the live
     // directory entry rather than an unlinked or replaced inode.
@@ -99,10 +111,7 @@ pub(super) fn try_acquire_dir_lock(
         return Ok(DirLockOutcome::Contended);
     }
 
-    Ok(DirLockOutcome::Acquired(AcquiredDirLock {
-        fd: lock_fd,
-        created,
-    }))
+    Ok(DirLockOutcome::Acquired(lock))
 }
 
 /// Open an existing lock file without `O_CREAT` first, falling back to

@@ -49,6 +49,14 @@ pub(super) fn read_store(
     Ok(raw.into_iter().map(PathBuf::from).collect())
 }
 
+struct LockedDir(OwnedFd);
+
+impl Drop for LockedDir {
+    fn drop(&mut self) {
+        let _ = retry_on_intr(|| flock(self.0.as_fd(), FlockOperation::Unlock));
+    }
+}
+
 pub(super) fn insert_store_entry(
     state_dir: &Path,
     file_name: &str,
@@ -58,13 +66,14 @@ pub(super) fn insert_store_entry(
     let dir_fd = ensure_state_dir_0700(state_dir)?;
     retry_on_intr(|| flock(dir_fd.as_fd(), FlockOperation::LockExclusive))
         .map_err(io::Error::from)?;
+    let dir_lock = LockedDir(dir_fd);
 
-    let mut repos = read_trust_file_from_fd(dir_fd.as_fd(), file_name, full_path)?;
+    let mut repos = read_trust_file_from_fd(dir_lock.0.as_fd(), file_name, full_path)?;
     if !repos.insert(canonical_root.to_owned()) {
         // Already persisted; still tighten file mode to 0600 on disk without rewriting.
         let fd = retry_on_intr(|| {
             openat(
-                dir_fd.as_fd(),
+                dir_lock.0.as_fd(),
                 file_name,
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
                 Mode::empty(),
@@ -102,7 +111,7 @@ pub(super) fn insert_store_entry(
         });
     }
 
-    write_atomic_0600(dir_fd.as_fd(), file_name, serialized.as_bytes())?;
+    write_atomic_0600(dir_lock.0.as_fd(), file_name, serialized.as_bytes())?;
     Ok(())
 }
 

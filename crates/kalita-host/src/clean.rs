@@ -313,7 +313,7 @@ fn clean_locked_dir(
     // unreadable/read-only directories without a lock still fail closed.
     if let Err(err) = ensure_owner_rwx(dir_fd.as_fd(), dir_path) {
         cleanup_created_lock(dir_fd.as_fd(), lock_file, lock.created);
-        drop(lock.fd);
+        drop(lock);
         drop(dir_fd);
         return Err(err);
     }
@@ -323,7 +323,7 @@ fn clean_locked_dir(
     if let Err(err) = remove_dir_contents(dir_fd.as_fd(), dir_path, 0, Some(lock_file_cstr)) {
         cleanup_created_lock(dir_fd.as_fd(), lock_file, lock.created);
         drop(dir_fd);
-        drop(lock.fd);
+        drop(lock);
         if is_dir_not_empty(&err) {
             return Ok(LockedDirOutcome::SkippedActive);
         }
@@ -333,20 +333,20 @@ fn clean_locked_dir(
     let lock_path = dir_path.join(lock_file);
     unlink_ignoring_noent(dir_fd.as_fd(), lock_file, AtFlags::empty(), &lock_path)?;
     drop(dir_fd);
-    finish_locked_dir_removal(parent_fd, dir_name, dir_path, lock.fd)
+    finish_locked_dir_removal(parent_fd, dir_name, dir_path, lock)
 }
 
-/// Remove the emptied directory while keeping `lock_fd` alive until `REMOVEDIR`
+/// Remove the emptied directory while keeping `lock` alive until `REMOVEDIR`
 /// completes; tolerate `ENOTEMPTY`/`EEXIST` if a concurrent opener recreated
 /// the lock file in the post-unlink window.
-fn finish_locked_dir_removal(
+fn finish_locked_dir_removal<L>(
     parent_fd: BorrowedFd<'_>,
     name: &CStr,
     child_path: &Path,
-    lock_fd: OwnedFd,
+    lock: L,
 ) -> Result<LockedDirOutcome, CleanError> {
     let res = retry_on_intr(|| unlinkat(parent_fd, name, AtFlags::REMOVEDIR));
-    drop(lock_fd);
+    drop(lock);
     match res {
         Ok(()) | Err(Errno::NOENT) => Ok(LockedDirOutcome::Removed),
         Err(Errno::NOTEMPTY | Errno::EXIST) => Ok(LockedDirOutcome::SkippedActive),

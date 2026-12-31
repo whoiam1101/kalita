@@ -188,7 +188,9 @@ fn active_locked_memory_is_skipped_intact_until_lock_releases() -> TestResult {
     assert!(!shared_report.removed_memory);
     assert!(dot.join("memory/snapshot.jsonl").is_file());
 
-    // Dropping the lock allows cleanup to remove `.kalita/memory/`.
+    // Explicitly unlocking before closing avoids a concurrent `fork()` -> `exec()`
+    // in sibling tests from briefly pinning the flock via an inherited FD.
+    flock(lock_file.as_fd(), FlockOperation::Unlock)?;
     drop(lock_file);
     let after = clean_project(
         dir.path(),
