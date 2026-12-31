@@ -562,6 +562,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kalita-memory"
+version = "0.5.0"
+dependencies = [
+ "kalita-core",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "kalita-provider"
 version = "0.5.0"
 dependencies = [

@@ -8,3 +8,11 @@ details = [
   "Add Input::UserWithNote to batch Record::User { human: true } and Record::User { human: false } before Record::Ask without changing VERSION = 1.",
   "Register the memory scope in commit, changelog, and release-notes validators.",
 ]
+
+[[feat]]
+scope = "memory"
+summary = "Add kalita-memory crate with sharded JSONL graph, hybrid search, and visualization"
+details = [
+  "Store sharded append-only JSONL events, optional snapshot compaction, and rebuildable cache/memory.idx with 0700/0600 permissions, flock locking, and crash-safe folding.",
+  "Add pure safe Rust hybrid search (file anchors, BM25/trigrams, 1-2 hop traversal), supersedes history chains, stale detection, secret redaction, and sanitized graph/DOT/Mermaid/JSON views.",
+]
