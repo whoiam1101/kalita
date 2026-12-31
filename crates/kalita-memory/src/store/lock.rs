@@ -94,6 +94,7 @@ impl MemoryLock {
             }
             retry_on_intr(|| flock(lock_fd.as_fd(), FlockOperation::LockExclusive))
                 .map_err(io::Error::from)?;
+            let lock = Self { fd: lock_fd };
 
             if is_same_entry(root_fd, KALITA_DIR, kalita_fd.as_fd(), FileType::Directory)?
                 && is_same_entry(
@@ -105,11 +106,11 @@ impl MemoryLock {
                 && is_same_entry(
                     memory_fd.as_fd(),
                     LOCK_FILE,
-                    lock_fd.as_fd(),
+                    lock.fd.as_fd(),
                     FileType::RegularFile,
                 )?
             {
-                return Ok((Self { fd: lock_fd }, memory_fd));
+                return Ok((lock, memory_fd));
             }
         }
 
@@ -145,6 +146,7 @@ impl MemoryLock {
 
             retry_on_intr(|| flock(lock_fd.as_fd(), FlockOperation::LockShared))
                 .map_err(io::Error::from)?;
+            let lock = Self { fd: lock_fd };
 
             if is_same_entry(root_fd, KALITA_DIR, kalita_fd.as_fd(), FileType::Directory)?
                 && is_same_entry(
@@ -156,11 +158,11 @@ impl MemoryLock {
                 && is_same_entry(
                     memory_fd.as_fd(),
                     LOCK_FILE,
-                    lock_fd.as_fd(),
+                    lock.fd.as_fd(),
                     FileType::RegularFile,
                 )?
             {
-                return Ok(Some((Some(Self { fd: lock_fd }), memory_fd)));
+                return Ok(Some((Some(lock), memory_fd)));
             }
         }
 

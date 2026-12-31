@@ -474,6 +474,7 @@ fn writer_re_verifies_lock_inode_when_memory_lock_is_unlinked_and_replaced() -> 
         .write(true)
         .open(&lock_path)?;
     flock(new_lock.as_fd(), FlockOperation::LockExclusive)?;
+    flock(old_lock.as_fd(), FlockOperation::Unlock)?;
     drop(old_lock);
 
     // Writer must detect the inode mismatch and block on the new live `memory.lock`.
@@ -483,6 +484,7 @@ fn writer_re_verifies_lock_inode_when_memory_lock_is_unlinked_and_replaced() -> 
         "writer bypassed replaced live memory.lock"
     );
 
+    flock(new_lock.as_fd(), FlockOperation::Unlock)?;
     drop(new_lock);
     writer
         .join()
