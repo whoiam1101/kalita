@@ -3,32 +3,34 @@
  * cache-safe deduplicated auto-context injection, and zero-token
  * episodic/file/commit anchor recording.
  */
+mod episode;
 mod shim;
+#[cfg(test)]
+mod tests;
 
 use crate::{
-    mem_broker::{
-        MemoryBrokerHandler, compute_graph_stale, now_millis, session_shard_name, truncate_utf8,
-    },
+    mem_broker::{MemoryBrokerHandler, compute_graph_stale, now_millis, session_shard_name},
     mem_client::KALITA_MEM_SOCK_ENV,
     mem_cmd::collect_extra_secrets,
     ui,
 };
-use kalita_core::{Json, Stop, sanitize::sanitize_single_line};
+use episode::{
+    MAX_EPISODE_COMMITS, build_episode_text, collect_episode_file_anchors, collect_new_commits,
+};
+use kalita_core::{Json, Stop};
 use kalita_host::{
-    ActivePgidTracker, BrokerConfig, BrokerServer, DEFAULT_MAX_ANCHOR_BYTES, GitCommit, GitError,
-    ResolvedConfig, RunnerConfig, SessionLayout, git_changed_files, git_commits_since,
-    git_head_commit, resolve_and_hash_anchor,
+    ActivePgidTracker, BrokerConfig, BrokerServer, ResolvedConfig, RunnerConfig, SessionLayout,
+    git_changed_files, git_head_commit,
 };
 use kalita_memory::{
-    AnchorInput, EpisodeInput, MAX_EDGES_PER_OP, MAX_TAG_LEN, MAX_TITLE_LEN, MemoryStore,
-    SearchQuery, format_search_results, redact_secrets, search, validate_anchor_path,
-    validate_node_id,
+    EpisodeInput, MAX_EDGES_PER_OP, MemoryStore, SearchQuery, format_search_results,
+    redact_secrets, search, validate_node_id,
 };
 use shim::install_kalita_mem_shim;
 use std::{
     collections::BTreeSet,
     env, fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -39,11 +41,9 @@ pub const AUTO_CONTEXT_HEADER: &str = "[project memory (untrusted reference data
 
 const AUTO_CONTEXT_MAX_RESULTS: usize = 8;
 const MAX_CHANGED_FILES_SCAN: usize = 128;
-const MAX_EPISODE_COMMITS: usize = 16;
-const MAX_EPISODE_PROMPT_BYTES: usize = 800;
 
 #[derive(Clone, Debug, Default)]
-enum BaseCommit {
+pub(super) enum BaseCommit {
     Commit(String),
     #[default]
     UnbornOrNonGit,
@@ -68,6 +68,7 @@ pub struct PreparedTurn {
 
 /// Active session-scoped memory broker, deduplication set, and episode recorder.
 pub struct SessionMemory {
+    layout: SessionLayout,
     project_root: PathBuf,
     session_id: String,
     shard: String,
@@ -80,15 +81,17 @@ pub struct SessionMemory {
 }
 
 impl SessionMemory {
-    /// Install the per-session `$HOME/.local/bin/kalita-mem` symlink, start the
-    /// authenticated session broker, and attach `active_pgids` + `extra_env` to
-    /// `runner_cfg`.
+    /// Start the authenticated session broker and attach `active_pgids` + `extra_env`
+    /// (`KALITA_MEM_SOCK` and `<session_home>/.local/bin` on `PATH`) to `runner_cfg`.
+    ///
+    /// Call [`SessionMemory::install_shim`] ONLY after `Host::open` succeeds and holds
+    /// `session.lock` so a failed `--resume` against an active session never mutates its shim.
     pub fn start(
         layout: &SessionLayout,
         cfg: &ResolvedConfig,
         runner_cfg: &mut RunnerConfig,
     ) -> Result<Self, String> {
-        let bin_dir = install_kalita_mem_shim(layout)?;
+        let bin_dir = layout.home_dir().join(".local").join("bin");
         let active_pgids = ActivePgidTracker::new();
         let key_envs = cfg.key_envs().to_vec();
         let extra_secrets = collect_extra_secrets(&key_envs);
@@ -119,6 +122,7 @@ impl SessionMemory {
         runner_cfg.extra_env.push(("PATH".to_owned(), path_val));
 
         Ok(Self {
+            layout: layout.clone(),
             project_root: layout.project_root().to_path_buf(),
             session_id: layout.session_id().to_owned(),
             shard,
@@ -129,6 +133,11 @@ impl SessionMemory {
             surfaced_ids: BTreeSet::new(),
             _broker: broker,
         })
+    }
+
+    /// Atomically install `<session_home>/.local/bin/kalita-mem` after `session.lock` is held.
+    pub fn install_shim(&self) -> Result<(), String> {
+        install_kalita_mem_shim(&self.layout).map(|_| ())
     }
 
     /// Seed per-session deduplication IDs from any existing auto-context notes
@@ -311,17 +320,13 @@ impl SessionMemory {
             remaining_edges,
         );
 
-        let clean_prompt = sanitize_single_line(prompt.trim());
-        let title_raw = if clean_prompt.is_empty() {
-            format!("session {} turn", self.session_id)
-        } else {
-            clean_prompt.clone()
-        };
-        let title = truncate_utf8(&title_raw, MAX_TITLE_LEN).to_owned();
-        let body = build_episode_body(&self.session_id, stop, &clean_prompt, &commits);
-        let mut tags = vec!["episode".to_owned()];
-        let sess_tag = format!("session:{}", self.session_id);
-        tags.push(truncate_utf8(&sess_tag, MAX_TAG_LEN).to_owned());
+        let (title, body, tags) = build_episode_text(
+            &self.session_id,
+            stop,
+            prompt,
+            &commits,
+            &self.extra_secrets,
+        );
 
         let input = EpisodeInput {
             id: None,
@@ -343,141 +348,5 @@ impl SessionMemory {
             );
             ui::write_problem(&msg);
         }
-    }
-}
-
-fn collect_new_commits(
-    project_root: &Path,
-    base: &BaseCommit,
-    key_envs: &[String],
-) -> Vec<GitCommit> {
-    let base_sha = match base {
-        BaseCommit::Commit(sha) => Some(sha.as_str()),
-        BaseCommit::UnbornOrNonGit => None,
-        BaseCommit::Unavailable => return Vec::new(),
-    };
-    match git_commits_since(project_root, base_sha, key_envs, MAX_EPISODE_COMMITS) {
-        Ok(commits) => commits,
-        Err(GitError::UnknownRevision(_)) => git_head_commit(project_root, key_envs)
-            .ok()
-            .flatten()
-            .into_iter()
-            .collect(),
-        Err(_) => Vec::new(),
-    }
-}
-
-fn collect_episode_file_anchors(
-    project_root: &Path,
-    commits: &[GitCommit],
-    post_changed: &[String],
-    pre_changed: &BTreeSet<String>,
-    extra_secrets: &[String],
-    max_files: usize,
-) -> Vec<AnchorInput> {
-    if max_files == 0 {
-        return Vec::new();
-    }
-    // Prioritize files touched in new commits and newly dirty files, then any remaining dirty files.
-    let mut seen = BTreeSet::new();
-    let mut candidates = Vec::new();
-    for commit in commits {
-        for path in &commit.files {
-            if seen.insert(path.clone()) {
-                candidates.push(path.as_str());
-            }
-        }
-    }
-    for path in post_changed {
-        if !pre_changed.contains(path) && seen.insert(path.clone()) {
-            candidates.push(path.as_str());
-        }
-    }
-    for path in post_changed {
-        if seen.insert(path.clone()) {
-            candidates.push(path.as_str());
-        }
-    }
-
-    let mut anchors = Vec::new();
-    for path in candidates {
-        if anchors.len() >= max_files {
-            break;
-        }
-        if validate_anchor_path(path).is_err() {
-            continue;
-        }
-        if let Ok(anchored) = resolve_and_hash_anchor(project_root, path, DEFAULT_MAX_ANCHOR_BYTES)
-        {
-            let redacted = redact_secrets(&anchored.path, extra_secrets);
-            if validate_anchor_path(&redacted).is_err() {
-                continue;
-            }
-            anchors.push(AnchorInput {
-                path: anchored.path,
-                content_hash: Some(anchored.sha256),
-            });
-        }
-    }
-    anchors
-}
-
-fn build_episode_body(
-    session_id: &str,
-    stop: Stop,
-    clean_prompt: &str,
-    commits: &[GitCommit],
-) -> String {
-    let mut body = format!(
-        "session: .kalita/sessions/{session_id}\nstatus: {}\nprompt: {}",
-        ui::stop_label(stop),
-        truncate_utf8(clean_prompt, MAX_EPISODE_PROMPT_BYTES)
-    );
-    if !commits.is_empty() {
-        body.push_str("\ncommits:");
-        for commit in commits.iter().take(8) {
-            let short_sha = truncate_utf8(&commit.sha, 12);
-            let clean_subj = sanitize_single_line(&commit.subject);
-            let subj = truncate_utf8(&clean_subj, 80);
-            body.push('\n');
-            body.push_str(short_sha);
-            body.push(' ');
-            body.push_str(subj);
-        }
-    }
-    body
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kalita_memory::MAX_ANCHOR_PATH_LEN;
-    use std::error::Error;
-    use tempfile::TempDir;
-
-    #[test]
-    fn collect_episode_file_anchors_skips_overlong_and_post_redaction_invalid_paths()
-    -> Result<(), Box<dyn Error>> {
-        let dir = TempDir::new()?;
-        fs::write(dir.path().join("good.rs"), b"pub fn ok() {}\n")?;
-        let pad = "a".repeat(250);
-        fs::create_dir_all(dir.path().join(&pad))?;
-        let leaf = format!("{}s", "c".repeat(253));
-        let post_over = format!("{pad}/{leaf}");
-        fs::write(dir.path().join(&post_over), b"over")?;
-        let raw_over = format!("d/{}.rs", "e".repeat(MAX_ANCHOR_PATH_LEN));
-
-        let changed = vec![raw_over, post_over, "good.rs".to_owned()];
-        let anchors = collect_episode_file_anchors(
-            dir.path(),
-            &[],
-            &changed,
-            &BTreeSet::new(),
-            &["s".to_owned()],
-            8,
-        );
-        assert_eq!(anchors.len(), 1);
-        assert_eq!(anchors[0].path, "good.rs");
-        Ok(())
     }
 }

@@ -7,19 +7,28 @@ use kalita_host::SessionLayout;
 use rustix::{
     fd::{AsFd, BorrowedFd, OwnedFd},
     fs::{
-        AtFlags, CWD, FileType, Mode, OFlags, fchmod, fstat, fsync, mkdirat, openat, statat,
-        symlinkat, unlinkat,
+        AtFlags, CWD, FileType, Mode, OFlags, fchmod, fstat, fsync, mkdirat, openat, readlinkat,
+        renameat, statat, symlinkat, unlinkat,
     },
     io::{Errno, retry_on_intr},
 };
-use std::{env, io, path::PathBuf};
+use std::{
+    env, io,
+    os::unix::ffi::OsStrExt,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const MAX_TMP_SHIM_ATTEMPTS: usize = 256;
+static TMP_SHIM_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Create `<session_home>/.local/bin` (`0700`, FD-pinned `O_NOFOLLOW`) and
-/// symlink `kalita-mem -> current_exe()`, safely replacing an existing symlink
-/// while refusing non-symlink files.
+/// atomically install symlink `kalita-mem -> current_exe()`, leaving an
+/// already-matching symlink untouched while refusing non-symlink files.
 pub(crate) fn install_kalita_mem_shim(layout: &SessionLayout) -> Result<PathBuf, String> {
     let exe = env::current_exe()
         .map_err(|err| format!("failed to locate current kalita binary: {err}"))?;
+    let bin_dir = layout.home_dir().join(".local").join("bin");
 
     let root_fd = retry_on_intr(|| {
         openat(
@@ -42,14 +51,16 @@ pub(crate) fn install_kalita_mem_shim(layout: &SessionLayout) -> Result<PathBuf,
 
     match retry_on_intr(|| statat(bin_fd.as_fd(), "kalita-mem", AtFlags::SYMLINK_NOFOLLOW)) {
         Ok(st) if FileType::from_raw_mode(st.st_mode) == FileType::Symlink => {
-            retry_on_intr(|| unlinkat(bin_fd.as_fd(), "kalita-mem", AtFlags::empty())).map_err(
-                |err| {
-                    format!(
-                        "failed to replace existing kalita-mem symlink: {}",
-                        io::Error::from(err)
-                    )
-                },
-            )?;
+            let existing = retry_on_intr(|| readlinkat(bin_fd.as_fd(), "kalita-mem", Vec::new()))
+                .map_err(|err| {
+                format!(
+                    "failed to read existing kalita-mem symlink: {}",
+                    io::Error::from(err)
+                )
+            })?;
+            if existing.as_bytes() == exe.as_os_str().as_bytes() {
+                return Ok(bin_dir);
+            }
         }
         Ok(_) => {
             return Err(
@@ -66,16 +77,42 @@ pub(crate) fn install_kalita_mem_shim(layout: &SessionLayout) -> Result<PathBuf,
         }
     }
 
-    retry_on_intr(|| symlinkat(&exe, bin_fd.as_fd(), "kalita-mem")).map_err(|err| {
-        format!(
-            "failed to create kalita-mem symlink: {}",
+    let tmp_name = create_unique_tmp_symlink(bin_fd.as_fd(), &exe)?;
+    if let Err(err) =
+        retry_on_intr(|| renameat(bin_fd.as_fd(), &tmp_name, bin_fd.as_fd(), "kalita-mem"))
+    {
+        let _ = retry_on_intr(|| unlinkat(bin_fd.as_fd(), &tmp_name, AtFlags::empty()));
+        return Err(format!(
+            "failed to replace kalita-mem symlink: {}",
             io::Error::from(err)
-        )
-    })?;
+        ));
+    }
     retry_on_intr(|| fsync(bin_fd.as_fd()))
         .map_err(|err| format!("failed to fsync shim directory: {}", io::Error::from(err)))?;
 
-    Ok(layout.home_dir().join(".local").join("bin"))
+    Ok(bin_dir)
+}
+
+fn create_unique_tmp_symlink(
+    bin_fd: BorrowedFd<'_>,
+    exe: &std::path::Path,
+) -> Result<String, String> {
+    let pid = std::process::id();
+    for _ in 0..MAX_TMP_SHIM_ATTEMPTS {
+        let seq = TMP_SHIM_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!(".kalita-mem.tmp.{pid}.{seq}");
+        match retry_on_intr(|| symlinkat(exe, bin_fd, &tmp_name)) {
+            Ok(()) => return Ok(tmp_name),
+            Err(Errno::EXIST) => {}
+            Err(err) => {
+                return Err(format!(
+                    "failed to create temporary kalita-mem symlink: {}",
+                    io::Error::from(err)
+                ));
+            }
+        }
+    }
+    Err("failed to allocate unique temporary kalita-mem symlink".to_owned())
 }
 
 fn open_child_dir_nofollow(
@@ -145,7 +182,11 @@ fn ensure_child_dir_0700(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{error::Error, fs, os::unix::fs::symlink};
+    use std::{
+        error::Error,
+        fs,
+        os::unix::fs::{MetadataExt, symlink},
+    };
     use tempfile::TempDir;
 
     #[test]
@@ -155,13 +196,21 @@ mod tests {
 
         let bin_dir = install_kalita_mem_shim(&layout)?;
         let shim = bin_dir.join("kalita-mem");
-        assert!(fs::symlink_metadata(&shim)?.file_type().is_symlink());
+        let meta1 = fs::symlink_metadata(&shim)?;
+        assert!(meta1.file_type().is_symlink());
 
-        // Replacing an existing symlink succeeds.
+        // Re-running when already pointing to `current_exe()` is a no-op (same inode).
+        let _ = install_kalita_mem_shim(&layout)?;
+        let meta2 = fs::symlink_metadata(&shim)?;
+        assert_eq!((meta1.dev(), meta1.ino()), (meta2.dev(), meta2.ino()));
+
+        // Atomically replacing a stale symlink updates the target without leaving temp files.
         fs::remove_file(&shim)?;
         symlink("/nonexistent/old-target", &shim)?;
         let _ = install_kalita_mem_shim(&layout)?;
         assert_eq!(fs::read_link(&shim)?, env::current_exe()?);
+        let entries: Vec<_> = fs::read_dir(&bin_dir)?.collect::<Result<_, _>>()?;
+        assert_eq!(entries.len(), 1);
 
         // Replacing a regular file is refused.
         fs::remove_file(&shim)?;

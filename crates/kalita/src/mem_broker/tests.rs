@@ -157,3 +157,46 @@ fn broker_prechecks_max_edges_and_anchor_path_limits_before_hashing() -> Result<
     assert!(post_err.message.contains("512"), "{}", post_err.message);
     Ok(())
 }
+
+#[test]
+fn broker_search_redacts_and_sanitizes_included_ids() -> Result<(), Box<dyn Error>> {
+    let dir = TempDir::new()?;
+    let secret = "custom-id-secret-777".to_owned();
+    let store = MemoryStore::new(dir.path());
+    store.add_node(
+        "seed.jsonl",
+        AddNodeInput {
+            id: Some(format!("dec-{secret}-1")),
+            kind: kalita_memory::NodeKind::Decision,
+            title: "searchable-marker".to_owned(),
+            body: "body".to_owned(),
+            tags: Vec::new(),
+            path: None,
+            commit_sha: None,
+            anchors: Vec::new(),
+            edges: Vec::new(),
+            now_ms: 100,
+        },
+        &[],
+    )?;
+
+    let handler = MemoryBrokerHandler::new(
+        dir.path().to_path_buf(),
+        "s1.jsonl".to_owned(),
+        vec![secret.clone()],
+        Arc::new(Mutex::new(Vec::new())),
+    );
+    let res = handler
+        .handle(BrokerRequest {
+            method: "search".to_owned(),
+            params: json!({ "query": "searchable-marker" }),
+        })
+        .map_err(|err| err.message)?;
+    let ids = res["included_ids"]
+        .as_array()
+        .ok_or("missing included_ids")?;
+    assert_eq!(ids.len(), 1);
+    assert_eq!(ids[0].as_str(), Some("dec-[REDACTED]-1"));
+    assert!(!res["text"].as_str().unwrap_or_default().contains(&secret));
+    Ok(())
+}

@@ -55,6 +55,7 @@ impl MemTestEnv {
         cmd.args(args)
             .current_dir(&self.project)
             .env_remove("KALITA_MEM_SOCK")
+            .env_remove("XDG_RUNTIME_DIR")
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.xdg_config)
             .env("XDG_STATE_HOME", &self.xdg_state)

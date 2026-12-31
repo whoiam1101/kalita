@@ -11,7 +11,7 @@ mod memory_support;
 use kalita_core::{Record, State, VERSION};
 use kalita_host::{
     ActivePgidTracker, BashRunner, BrokerConfig, BrokerHandler, BrokerRequest, BrokerRpcError,
-    BrokerServer, Journal, RunnerConfig, SessionLayout,
+    BrokerServer, Journal, RunnerConfig, RuntimeDirConfig, SessionLayout,
 };
 use kalita_memory::{EdgeKind, MemoryStore, NodeKind};
 use kalita_provider::DEFAULT_SYSTEM_PROMPT;
@@ -203,6 +203,7 @@ kalita-mem add --kind concept --title "from-genuine-bash" --body "allowed"
             .args(["--session", "ext_s1", "hold broker open"])
             .current_dir(&env.project)
             .env_remove("KALITA_MEM_SOCK")
+            .env_remove("XDG_RUNTIME_DIR")
             .env("HOME", &env.home)
             .env("XDG_CONFIG_HOME", &env.xdg_config)
             .env("XDG_STATE_HOME", &env.xdg_state)
@@ -425,10 +426,15 @@ fn no_memory_flag_disables_broker_shim_and_autocontext_and_ro_exits_refused()
     symlink(env!("CARGO_BIN_EXE_kalita"), bin_dir.join("kalita-mem"))?;
 
     let tracker = ActivePgidTracker::new();
+    let runtime_tmp = tempfile::TempDir::new()?;
     let broker = BrokerServer::start(
         tracker.clone(),
         BrokerConfig {
             read_only: true,
+            runtime_dir: RuntimeDirConfig {
+                xdg_runtime_dir: None,
+                fallback_temp_dir: Some(runtime_tmp.path().to_path_buf()),
+            },
             ..BrokerConfig::default()
         },
         Arc::new(RoStubHandler),

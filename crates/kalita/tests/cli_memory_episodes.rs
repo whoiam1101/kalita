@@ -1,16 +1,24 @@
 /*!
- * End-to-end integration tests for zero-token episodic recording and secret
- * scrubbing/redaction: git commits + file/produced anchors, `Stop::Limit` and
- * denied-command episode capture, and skipping empty `Stop::Fault` turns.
+ * End-to-end integration tests for zero-token episodic recording, secret
+ * scrubbing/redaction (including `extra_secrets` in custom `node.id`),
+ * git commits + file/produced anchors, `Stop::Limit`/denied/empty-`Stop::Fault`
+ * handling, and locked-session `--resume` shim preservation.
  */
 mod memory_support;
 
-use kalita_memory::{EdgeKind, MemoryStore, NodeKind};
+use kalita_host::{Journal, SessionLayout};
+use kalita_memory::{AddNodeInput, EdgeKind, MemoryStore, NodeKind};
 use memory_support::{
     MockResponse, MockServer, TestEnv, assert_clean_stderr, extract_tool_result,
     format_user_config, sse_anthropic_bash, sse_anthropic_text, stderr_str, stdout_str,
 };
-use std::{error::Error, fs, path::Path, process::Command};
+use std::{
+    error::Error,
+    fs,
+    os::unix::fs::{MetadataExt, symlink},
+    path::Path,
+    process::Command,
+};
 
 fn git_cmd(repo: &Path, args: &[&str]) -> Result<(), Box<dyn Error>> {
     let out = Command::new("git")
@@ -192,5 +200,127 @@ window = 100000
     );
     let _ = srv_flt.finish();
     assert!(!env_flt.project.join(".kalita/memory").exists());
+    Ok(())
+}
+
+#[test]
+fn graph_exports_redact_extra_secret_in_custom_node_id() -> Result<(), Box<dyn Error>> {
+    let env = TestEnv::new()?;
+    let secret = "custom-id\"sec[77]val";
+    env.write_user_config(
+        r#"default_endpoint = "local"
+[endpoint.local]
+format = "anthropic"
+base_url = "http://127.0.0.1:9/v1"
+key_env = "KALITA_ID_SECRET"
+model = "test"
+window = 100000
+"#,
+    )?;
+
+    let init = env.run_kalita(
+        &[
+            "mem",
+            "add",
+            "--kind",
+            "decision",
+            "--title",
+            "seed-node",
+            "--body",
+            "ok",
+        ],
+        &[],
+    )?;
+    assert_eq!(init.status.code(), Some(0), "stderr={}", stderr_str(&init));
+
+    let custom_id = format!("dec-{secret}-x");
+    MemoryStore::new(&env.project).add_node(
+        "foreign.jsonl",
+        AddNodeInput {
+            id: Some(custom_id),
+            kind: NodeKind::Decision,
+            title: format!("title-{secret}"),
+            body: format!("body-{secret}"),
+            tags: Vec::new(),
+            path: None,
+            commit_sha: None,
+            anchors: Vec::new(),
+            edges: Vec::new(),
+            now_ms: 200,
+        },
+        &[],
+    )?;
+
+    let env_pair = [("KALITA_ID_SECRET", secret)];
+    for fmt in ["json", "dot", "mermaid"] {
+        let out = env.run_kalita(&["mem", "graph", "--format", fmt], &env_pair)?;
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "fmt={fmt} stderr={}",
+            stderr_str(&out)
+        );
+        let text = stdout_str(&out);
+        assert!(!text.contains(secret), "raw secret leaked in {fmt}: {text}");
+        assert!(
+            !text.contains("custom-id"),
+            "escaped secret fragment leaked in {fmt}: {text}"
+        );
+        if fmt == "json" {
+            let parsed: serde_json::Value = serde_json::from_str(&text)?;
+            assert!(
+                parsed["nodes"]
+                    .as_array()
+                    .is_some_and(|arr| arr.iter().any(|n| n["id"] == "dec-[REDACTED]-x")),
+                "expected redacted custom node.id in json: {text}"
+            );
+        } else if fmt == "dot" {
+            assert!(
+                text.contains("\"dec-[REDACTED]-x\""),
+                "expected redacted custom node.id in dot: {text}"
+            );
+        } else {
+            assert!(
+                text.contains("title-#91;REDACTED#93;"),
+                "expected redacted label in mermaid: {text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn resume_locked_session_does_not_overwrite_live_kalita_mem_shim() -> Result<(), Box<dyn Error>> {
+    let env = TestEnv::new()?;
+    let srv = MockServer::start(vec![sse_anthropic_text("turn 1 ok", "end_turn")])?;
+    env.write_user_config(&format_user_config("anthropic", srv.base_url()))?;
+
+    let r1 = env.run_kalita(&["--session", "lock_s1", "hello"], &[])?;
+    assert_eq!(r1.status.code(), Some(0), "stderr={}", stderr_str(&r1));
+    let _ = srv.finish();
+
+    let layout = SessionLayout::prepare(&env.project, "lock_s1")?;
+    let shim = layout.home_dir().join(".local/bin/kalita-mem");
+    assert!(fs::symlink_metadata(&shim)?.file_type().is_symlink());
+
+    // Replace with a sentinel symlink and hold `session.lock` exclusively via `Journal::open`.
+    fs::remove_file(&shim)?;
+    let sentinel_target = Path::new("/sentinel/live-kalita-mem");
+    symlink(sentinel_target, &shim)?;
+    let before = fs::symlink_metadata(&shim)?;
+    let _held_lock = Journal::open(&layout)?;
+
+    // Resuming the actively locked session must fail and leave the live shim untouched.
+    let r2 = env.run_kalita(&["--resume", "lock_s1", "second turn"], &[])?;
+    assert_ne!(r2.status.code(), Some(0));
+    let err_text = stderr_str(&r2);
+    assert!(
+        err_text.contains("locked") || err_text.contains("already"),
+        "expected session lock error, got: {err_text}"
+    );
+
+    let after = fs::symlink_metadata(&shim)?;
+    assert_eq!((before.dev(), before.ino()), (after.dev(), after.ino()));
+    assert_eq!(fs::read_link(&shim)?, sentinel_target);
     Ok(())
 }

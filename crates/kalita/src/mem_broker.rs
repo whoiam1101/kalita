@@ -105,9 +105,14 @@ impl MemoryBrokerHandler {
             &stale,
         );
         let formatted = format_search_results(&graph, &hits, budget, &self.extra_secrets);
+        let included_ids: Vec<String> = formatted
+            .included_ids
+            .iter()
+            .map(|id| redact_secrets(&sanitize_single_line(id), &self.extra_secrets))
+            .collect();
         Ok(json!({
             "text": formatted.text,
-            "included_ids": formatted.included_ids,
+            "included_ids": included_ids,
         }))
     }
 

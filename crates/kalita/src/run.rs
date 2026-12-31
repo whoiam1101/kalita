@@ -215,6 +215,7 @@ fn open_host(
     .map_err(|err| err.to_string())?;
 
     if let Some(mem) = memory.as_mut() {
+        mem.install_shim()?;
         mem.seed_surfaced_from_context(&host.state().context);
     }
 
