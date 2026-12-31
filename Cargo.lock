@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "kalita"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "kalita-core",
  "kalita-host",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "kalita-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "kalita-host"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "kalita-core",
  "process-wrap",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "kalita-memory"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "kalita-core",
  "rustix",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "kalita-provider"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "bytes",
  "http",

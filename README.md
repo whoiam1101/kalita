@@ -94,5 +94,5 @@ Run `just` to see all commands from the [`justfile`](justfile).
 [lic-badge]: https://img.shields.io/badge/license-Apache--2.0-4fb3e8?style=flat-square
 [rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
 [safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
-[ver-badge]: https://img.shields.io/badge/version-0.6.0-14405f?style=flat-square
+[ver-badge]: https://img.shields.io/badge/version-0.6.1-14405f?style=flat-square
 [os-badge]: https://img.shields.io/badge/platform-Linux_%7C_macOS-28415a?style=flat-square
