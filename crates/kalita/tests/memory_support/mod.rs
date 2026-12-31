@@ -188,10 +188,11 @@ pub struct TestEnv {
 impl TestEnv {
     pub fn new() -> Result<Self, Box<dyn Error>> {
         let root = TempDir::new()?;
-        let project = root.path().join("project");
-        let home = root.path().join("home");
-        let xdg_config = root.path().join("xdg_config");
-        let xdg_state = root.path().join("xdg_state");
+        let base = fs::canonicalize(root.path())?;
+        let project = base.join("project");
+        let home = base.join("home");
+        let xdg_config = base.join("xdg_config");
+        let xdg_state = base.join("xdg_state");
         fs::create_dir_all(&project)?;
         fs::create_dir_all(&home)?;
         fs::create_dir_all(xdg_config.join("kalita"))?;

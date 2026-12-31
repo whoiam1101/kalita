@@ -63,10 +63,10 @@ pub fn create_tarball(
 ) -> Result<(), Box<dyn Error>> {
     let out = Command::new("tar")
         .env("COPYFILE_DISABLE", "1")
-        .arg("-C")
-        .arg(stage)
         .arg("-czf")
         .arg(archive)
+        .arg("-C")
+        .arg(stage)
         .args(entries)
         .output()?;
     assert!(

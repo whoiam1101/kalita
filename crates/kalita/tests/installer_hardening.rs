@@ -375,10 +375,10 @@ fn installer_refuses_malicious_tarballs_before_extraction() -> Result<(), Box<dy
     let tar_out = Command::new("tar")
         .env("COPYFILE_DISABLE", "1")
         .arg("-P")
-        .arg("-C")
-        .arg(&nested)
         .arg("-czf")
         .arg(&archive_path)
+        .arg("-C")
+        .arg(&nested)
         .arg("../escape")
         .output()?;
     assert!(tar_out.status.success());
