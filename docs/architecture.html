@@ -371,6 +371,8 @@ pub enum Record {
 pub enum Input {
     Open(Session),
     User { text: String, item: Json, human: bool },
+    UserWithNote { text: String, item: Json,
+                   note_text: String, note_item: Json },
     Reply(Ticket, Reply), Fault(Ticket, Fault),
     Ran { ticket: Ticket, status: RunStatus,
           text: String, edit: Option&lt;Vec&lt;Json&gt;&gt; },

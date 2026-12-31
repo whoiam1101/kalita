@@ -84,19 +84,19 @@ Connect all three API families, add base `manual` enforcement, and ship the `kal
   tarballs, `SHA256SUMS`, and a fail-closed HTTPS-only `curl` installer (`install.sh`) that verifies SHA-256 checksums
   in a private `mktemp -d` and atomically installs `kalita` into `~/.local/bin` without overwriting symlinks.
 
-## v0.6.0: Project graph memory (next)
+## v0.6.0: Project graph memory (done)
 
 Add persistent project-scoped graph memory outside `kalita-core` (design in [docs/memory.md](docs/memory.md)).
 
-- [ ] Build `kalita-memory` with sharded append-only JSONL (`project/.kalita/memory/events/*.jsonl`), optional
+- [x] Build `kalita-memory` with sharded append-only JSONL (`project/.kalita/memory/events/*.jsonl`), optional
   `snapshot.jsonl` compaction, rebuildable `cache/memory.idx`, and crash-safe fold semantics with an independent schema
   version.
-- [ ] Record deterministic 0-token episodic and file/commit anchor nodes from `journal.jsonl` and git (scrubbing
+- [x] Record deterministic 0-token episodic and file/commit anchor nodes from `journal.jsonl` and git (scrubbing
   `key_env` and passing `--no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.sshCommand=false -c
   protocol.ext.allow=never -c gc.auto=0`, `GIT_TERMINAL_PROMPT=0`, and neutralized `filter.*`/`diff.*`/`merge.*`
   drivers on every host `git` call), automatically flagging changed anchors as `[stale]`, with `supersedes` history
   chains and strict per-node size caps.
-- [ ] Expose a `kalita-mem` CLI over a `0600` per-session authenticated host Unix-socket broker (hosted in an
+- [x] Expose a `kalita-mem` CLI over a `0600` per-session authenticated host Unix-socket broker (hosted in an
   unguessable `0700` per-session nonce runtime dir with `sun_path <= 103` usable bytes across Linux/macOS, `mkdtemp`
   fallback scoping `O_NOFOLLOW` to the private `kalita-*` leaf dir and descendants, verifying both peer UID via
   `SO_PEERCRED` on Linux / `getpeereid`/`LOCAL_PEERCRED` + `LOCAL_PEERPID` on macOS and active `bash` PGID, and
@@ -107,11 +107,11 @@ Add persistent project-scoped graph memory outside `kalita-core` (design in [doc
   FIFOs/devices), enforces per-call/per-session write quotas and secret redaction, attaches optional `human: false`
   retrieval notes atomically alongside human turns (preserving `VERSION = 1` and KV cache), and adds
   `kalita clean --memory`.
-- [ ] Implement pure safe Rust hybrid search (file anchors, BM25/trigrams, 1-2 hop traversal) and ANSI/OSC/C0-sanitized
+- [x] Implement pure safe Rust hybrid search (file anchors, BM25/trigrams, 1-2 hop traversal) and ANSI/OSC/C0-sanitized
   terminal visualization via `kalita mem graph` (focused ANSI-16 Unicode trees, graph overview, and safely escaped
   `--format dot|mermaid|json`).
 
-## v0.7.0: Minimal TUI foundation
+## v0.7.0: Minimal TUI foundation (next)
 
 Build `kalita-tui` around one borderless stream in Alternate Screen (full specification in [docs/tui.md](docs/tui.md),
 interactive preview in [docs/tui-preview.html](docs/tui-preview.html)).

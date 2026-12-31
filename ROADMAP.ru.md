@@ -87,20 +87,20 @@
   для Linux и macOS, `SHA256SUMS` и fail-closed HTTPS-скрипта установки через `curl` (`install.sh`), проверяющего
   SHA-256 в приватном `mktemp -d` и атомарно ставящего `kalita` в `~/.local/bin` без перезаписи симлинков.
 
-## v0.6.0: Графовая память проекта (дальше)
+## v0.6.0: Графовая память проекта (готово)
 
 Добавляем долгосрочную графовую память проекта за пределами `kalita-core` (дизайн в
 [docs/memory.ru.md](docs/memory.ru.md)).
 
-- [ ] Собрать `kalita-memory` с шардированным append-only JSONL (`project/.kalita/memory/events/*.jsonl`), опциональной
+- [x] Собрать `kalita-memory` с шардированным append-only JSONL (`project/.kalita/memory/events/*.jsonl`), опциональной
   свёрткой `snapshot.jsonl`, перестраиваемым `cache/memory.idx` и устойчивой к падениям свёрткой со своей версией
   схемы.
-- [ ] Фиксировать детерминированные эпизоды и якоря файлов/коммитов за 0 токенов из `journal.jsonl` и git (очищая
+- [x] Фиксировать детерминированные эпизоды и якоря файлов/коммитов за 0 токенов из `journal.jsonl` и git (очищая
   `key_env` и передавая `--no-pager -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.sshCommand=false -c
   protocol.ext.allow=never -c gc.auto=0`, `GIT_TERMINAL_PROMPT=0` и нейтрализованные драйверы
   `filter.*`/`diff.*`/`merge.*` в каждом хостовом вызове `git`) с автодетекцией `[stale]`, цепочками `supersedes` и
   строгим лимитом размера узла.
-- [ ] Предоставить CLI `kalita-mem` поверх аутентифицированного посессионного Unix-сокета `0600` брокера хоста (в
+- [x] Предоставить CLI `kalita-mem` поверх аутентифицированного посессионного Unix-сокета `0600` брокера хоста (в
   непредсказуемой посессионной `0700` runtime-папке с nonce, с лимитом `sun_path <= 103` полезных байт для Linux/macOS,
   fallback через `mkdtemp` с применением `O_NOFOLLOW` только к приватному конечному каталогу `kalita-*` и его потомкам,
   переносимой проверкой UID пира через `SO_PEERCRED` на Linux / `getpeereid`/`LOCAL_PEERCRED` + `LOCAL_PEERPID` на macOS
@@ -111,11 +111,11 @@
   выходящие за корень симлинки, `.kalita/` и FIFO/устройства), применяет квоты записи на вызов/сессию и маскирование
   секретов, атомарно прикладывает опциональные заметки `human: false` к ходу человека (сохраняя `VERSION = 1` и
   KV-кэш) и добавляет `kalita clean --memory`.
-- [ ] Реализовать гибридный поиск на чистом safe Rust (якоря файлов, BM25/триграммы, обход 1–2 шагов графа) и
+- [x] Реализовать гибридный поиск на чистом safe Rust (якоря файлов, BM25/триграммы, обход 1–2 шагов графа) и
   визуализацию в терминале `kalita mem graph` с санитайзером ANSI/OSC/C0 (фокусные Unicode-деревья в ANSI-16, сводка
   графа и безопасно экранированный `--format dot|mermaid|json`).
 
-## v0.7.0: Основа минимального TUI
+## v0.7.0: Основа минимального TUI (дальше)
 
 Собираем `kalita-tui` вокруг одного безрамочного потока в Alternate Screen (полная спецификация в
 [docs/tui.ru.md](docs/tui.ru.md), интерактивное превью в [docs/tui-preview.html](docs/tui-preview.html)).
