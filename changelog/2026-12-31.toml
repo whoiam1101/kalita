@@ -25,3 +25,11 @@ details = [
   "Resolve and hash project-relative file anchors via openat(O_NOFOLLOW | O_NONBLOCK) and fstat(S_ISREG) with size caps, rejecting .., symlinks, and .kalita/.",
   "Support lock-aware .kalita/memory/ cleanup, BashRunner ActivePgidTracker + extra_env, and Host::run_user_with_note for cache-safe auto-context.",
 ]
+
+[[feat]]
+scope = "host"
+summary = "Add authenticated per-session Unix-socket broker with UID/PGID auth and quotas"
+details = [
+  "Bind 0600 broker.sock in an unguessable 0700 nonce dir (sun_path <= 103) validating $XDG_RUNTIME_DIR with mkdtemp fallback.",
+  "Verify peer UID and active bash PGID on every accept, serialize writes, reject writes in read-only sessions, and enforce per-call/per-session quotas.",
+]

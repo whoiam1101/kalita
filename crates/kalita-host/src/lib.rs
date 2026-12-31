@@ -1,14 +1,15 @@
 /*!
  * Public entry point of `kalita-host`: user/project configuration trust
  * boundaries, external repository trust store, optional manual approval gate,
- * symlink-safe project cleanup, safe FD-pinned file-anchor hashing, defensive
- * host `git` helpers, per-session directory layout, durable `journal.jsonl`
- * WAL, symlink-safe `transcript.json` mirror, journal-folded context unloading
- * planner, session host loop, child process environment scrubbing, and the
- * portable `bash` command runner.
+ * authenticated per-session Unix-socket broker, symlink-safe project cleanup,
+ * safe FD-pinned file-anchor hashing, defensive host `git` helpers, per-session
+ * directory layout, durable `journal.jsonl` WAL, symlink-safe `transcript.json`
+ * mirror, journal-folded context unloading planner, session host loop, child
+ * process environment scrubbing, and the portable `bash` command runner.
  */
 pub mod anchor;
 pub mod approval;
+pub mod broker;
 pub mod clean;
 pub mod config;
 pub mod env;
@@ -27,6 +28,12 @@ pub use anchor::{
 };
 pub use approval::{
     ApprovalDecision, ApprovalRequest, Approver, ManualGate, NonInteractiveApprover,
+};
+pub use broker::{
+    BrokerClient, BrokerClientError, BrokerConfig, BrokerError, BrokerHandler, BrokerRequest,
+    BrokerResponse, BrokerRpcError, BrokerServer, DEFAULT_BROKER_IO_TIMEOUT,
+    DEFAULT_MAX_WRITES_PER_CALL, DEFAULT_MAX_WRITES_PER_SESSION, MAX_BROKER_MESSAGE_BYTES,
+    MAX_SUN_PATH_BYTES, RuntimeDirConfig,
 };
 pub use clean::{CleanError, CleanOptions, CleanReport, MAX_CLEAN_DEPTH, clean_project};
 

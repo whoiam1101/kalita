@@ -13,7 +13,7 @@ use rustix::{
     },
 };
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     io,
     process::ExitStatus,
     sync::{Arc, Condvar, Mutex},
@@ -30,7 +30,8 @@ const CAPTURE_BUF_SIZE: usize = 8192;
 
 #[derive(Debug, Default)]
 struct TrackerState {
-    active: BTreeSet<i32>,
+    active: BTreeMap<i32, u64>,
+    next_token: u64,
     spawning: usize,
 }
 
@@ -46,15 +47,20 @@ pub(crate) struct SpawnGuard {
 }
 
 impl SpawnGuard {
-    /// Atomically register `pgid`, clear the in-flight spawn count, and wake
-    /// any waiting broker checks.
+    /// Atomically register `pgid` under a fresh monotonic call token, clear
+    /// the in-flight spawn count, and wake any waiting broker checks.
     pub(crate) fn commit(mut self, pgid: i32) -> Option<ActivePgidTracker> {
         let tracker = self.tracker.take()?;
         let (lock, cvar) = &*tracker.0;
         let mut state = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.active.insert(pgid);
+        let mut token = state.next_token.wrapping_add(1);
+        if token == 0 {
+            token = 1;
+        }
+        state.next_token = token;
+        state.active.insert(pgid, token);
         state.spawning = state.spawning.saturating_sub(1);
         cvar.notify_all();
         drop(state);
@@ -101,16 +107,33 @@ impl ActivePgidTracker {
     /// returning `false`, preventing startup races with fast child clients.
     #[must_use]
     pub fn contains(&self, pgid: i32) -> bool {
+        self.active_token(pgid).is_some()
+    }
+
+    /// Return the monotonic call token for `pgid` if currently active, waiting
+    /// for any in-flight spawn to commit so fast children do not race startup.
+    pub(crate) fn active_token(&self, pgid: i32) -> Option<u64> {
         let (lock, cvar) = &*self.0;
         let mut state = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while state.spawning > 0 && !state.active.contains(&pgid) {
+        while state.spawning > 0 && !state.active.contains_key(&pgid) {
             state = cvar
                 .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
-        state.active.contains(&pgid)
+        state.active.get(&pgid).copied()
+    }
+
+    /// Non-blocking check for whether `token` is still active; used to prune
+    /// exited per-call quota entries without blocking on concurrent spawns.
+    pub(crate) fn has_token_now(&self, token: u64) -> bool {
+        let (lock, _) = &*self.0;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .active
+            .values()
+            .any(|&active| active == token)
     }
 
     /// Return `true` when no `bash` process group is currently active.
