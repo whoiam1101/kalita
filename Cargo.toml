@@ -26,7 +26,7 @@ serde = { version = "1", features = ["derive"] }
 # preserve_order: messages go back to the provider in their own spelling, so its cache works.
 # float_roundtrip: a number read from the journal is exactly the number that was written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 signal-hook = { version = "0.3", default-features = false }
 tempfile = "3"
 tokio = { version = "1", default-features = false, features = ["net", "rt", "rt-multi-thread", "time"] }
