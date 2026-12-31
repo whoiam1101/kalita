@@ -65,6 +65,14 @@ Check:
 - Lifecycle and failure paths: timeouts, signal handling, process-group cleanup, cancellation,
   partial reads/writes, and `kill -9` crash recovery.
 - Concurrency, file locks, and file-descriptor or child-process leaks.
+- Explicit `flock` release: wrap locked descriptors in a `Drop` guard immediately after `flock`
+  succeeds (before retry/inode-verification branches) and call `flock(..., Unlock)` in `Drop` so
+  concurrent `fork() -> exec()` cannot pin advisory locks across FD close.
+- macOS/BSD portability (since local `just check` runs on Linux): handle `stat.st_mode` via
+  `rustix::fs::Mode` rather than `u32` masks/casts, use POSIX/BSD CLI flag order (`chmod -- <mode>
+  <file>`, `mktemp -d -- <template>`, `tar -czf <archive> -C <dir>`), pair any `/proc` logic with a
+  non-Linux fallback, and manually check `#[cfg(not(target_os = "linux"))]` blocks against
+  `clippy::pedantic`.
 
 ### 4. Tests and Maintainability
 
@@ -73,6 +81,10 @@ Check:
 - Tests assert real invariants and negative/failure paths rather than superficial line execution.
 - Tests are deterministic (no network, wall-clock, or execution-order dependence) and every bug
   fix is paired with a regression test that fails without the fix.
+- macOS/BSD test portability: canonicalize `TempDir` roots before comparing against child
+  `getcwd()`/`HOME` paths (`/var` -> `/private/var`), create test FIFOs with `mkfifo` (not
+  `mknodat`), unlock raw `flock` test handles before drop, and allow brief PID 1 zombie settle
+  (plus non-Linux `ps` zombie check) after `SIGKILL`.
 - Clarity and semantic documentation accuracy: readable decomposition, comments explaining *why*,
   and accurate updates to docs, `ROADMAP*.md`, `README*.md`, and `changelog/` entries.
 

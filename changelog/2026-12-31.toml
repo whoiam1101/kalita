@@ -71,6 +71,10 @@ summary = "Explicitly unlock SessionLock and MemoryLock on drop to avoid fork-to
 scope = "repo"
 summary = "Fix macOS mktemp/chmod option order in install.sh and canonicalize TempDir in CLI tests"
 
+[[docs]]
+scope = "docs"
+summary = "Document macOS/BSD portability and explicit flock unlock invariants in dev-workflow and AGENTS.md"
+
 [[ci]]
 scope = "ci"
 summary = "Pin Rust 1.101.0 in rust-toolchain.toml and add macOS CI build and test job"

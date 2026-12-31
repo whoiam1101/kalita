@@ -63,7 +63,9 @@ and Release** (Step 6).
    - its exact acceptance checklist items and file/module ownership;
    - pointers to [DOCTRINE.md](../../../DOCTRINE.md), the relevant
      [docs/architecture.html](../../../docs/architecture.html) sections, and
-     [CONTRIBUTING.md](../../../CONTRIBUTING.md) constraints;
+     [CONTRIBUTING.md](../../../CONTRIBUTING.md) constraints, plus the macOS/BSD portability and
+     explicit `flock` unlock invariants in [references/review-axes.md](references/review-axes.md)
+     when touching host/OS code, shell scripts, or filesystem/process tests;
    - explicit boundaries: edit only assigned ownership paths, leave `git commit`, `git tag`, and
      `git push` to the orchestrator, keep changes minimal with invariant and failure-path tests,
      and verify `just lint` and `just test` pass locally.
