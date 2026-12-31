@@ -466,7 +466,7 @@ fi
 
 cp -- "$extracted" "$staged"
 # Explicit 0755 is required because staging files are created mode 0600 under umask 077.
-chmod 0755 -- "$staged"
+chmod -- 0755 "$staged"
 
 # Final pre-rename check to narrow TOCTOU against concurrent symlink replacement.
 validate_install_target "$install_dir"

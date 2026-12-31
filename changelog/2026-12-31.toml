@@ -69,7 +69,7 @@ summary = "Explicitly unlock SessionLock and MemoryLock on drop to avoid fork-to
 
 [[fix]]
 scope = "repo"
-summary = "Use explicit mktemp -d template in install.sh and canonicalize TempDir in CLI tests for macOS"
+summary = "Fix macOS mktemp/chmod option order in install.sh and canonicalize TempDir in CLI tests"
 
 [[ci]]
 scope = "ci"
