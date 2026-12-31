@@ -111,6 +111,14 @@ details = [
 scope = "docs"
 summary = "Document macOS/BSD portability and explicit flock unlock invariants in dev-workflow and AGENTS.md"
 
+[[docs]]
+scope = "docs"
+summary = "Add v0.9.0 daily-driver TUI ergonomics, onboarding, and skills stage before v1.0.0"
+details = [
+  "Add v0.9.0 in ROADMAP, docs/tui, docs/tui-preview.html, and docs/architecture.html for first-run config onboarding, /config, -c/--continue, /new (/clear), /resume, /rename, /fork, same-format /model, /mode, /cost, /context, /rewind, /unload, /skill, /help, /quit, @path autocomplete, ! local shell, static bell/OSC 9 alerts, and trust-gated AGENTS.md/SKILL.md via Input::UserWithNote.",
+  "Shift secret redaction and token-economics benchmarks to v0.10.0, extend v1.0.0 freeze scope to CLI exit codes and AGENTS.md/SKILL.md discovery rules, and scope v2.1.0 to MCP and JSON/ACP adapters.",
+]
+
 [[ci]]
 scope = "ci"
 summary = "Pin Rust 1.101.0 in rust-toolchain.toml and add macOS CI build and test job"

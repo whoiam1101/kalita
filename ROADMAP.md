@@ -143,7 +143,50 @@ Give operators direct control over commands, memory, and budgets without adding 
 - [ ] Trigger structured `Input::Edit` actions (turn rewind, output unload, or `$EDITOR` handoff with scrubbed
   `key_env`) and adjust turn caps, dollar limits, and timeouts from UI and CLI.
 
-## v0.9.0: Secret redaction and token-economics benchmarks
+## v0.9.0: Daily-driver TUI ergonomics, onboarding, and skills
+
+Make the interactive TUI genuinely daily-driver ready before `v1.0.0` without adding multi-pane chrome or hidden LLM
+calls.
+
+- [ ] Add first-run interactive TUI onboarding strictly when the default user config (`$XDG_CONFIG_HOME/kalita/` or
+  `~/.config/kalita/config.toml`) is missing (`NotFound`), plus `/config` to view or edit settings later: support
+  provider presets and custom `base_url` (allowing omitted `key_env` for local loopback endpoints while validating
+  non-empty `key_env` names, checking env presence, and never persisting raw API keys), model, context window, and
+  `auto`/`manual` default; write atomically (`0700`/`0600` temp + `renameat` + `fsync`, verifying parent dir and any
+  existing target via `O_NOFOLLOW`) while ignoring `.kalita/config.toml`. Keep corrupt/symlinked configs, missing
+  explicit `--config` paths (if added), and non-TTY/headless runs fail-closed with exit `1`, and ensure `Esc`/`Ctrl+C`
+  abort on first-run writes nothing.
+- [ ] Add fast session lifecycle shortcuts (`VERSION = 1`): CLI `-c`/`--continue` (mutually exclusive with
+  `--resume`/`--session`) running `$XDG_STATE_HOME/kalita/` repo trust before scanning `.kalita/sessions/` via
+  `O_NOFOLLOW` + `LOCK_NB` (never auto-resuming foreign sessions from newly trusted `.kalita/`, preserving
+  `Stop::Crash` non-rerun banners / headless exit `4`, starting a fresh session with a notice in interactive TUI or
+  failing with exit `1` in headless when no prior session exists); `/new` (`/clear`) and `/fork` in `Phase::Idle`
+  (cloning settled host-validated `journal.jsonl` and `O_NOFOLLOW`/`S_ISREG` `work/out/` files into fresh `0600` files
+  plus `Record::Open { parent: Some(..) }` without mutating the parent); `/resume` (alias over `v0.8.0` switching); and
+  `/rename <title>` storing a bounded sanitized title in an `0600` `O_NOFOLLOW` sidecar metadata file inside
+  `sessions/<id>/`.
+- [ ] Add live session controls and factual status commands (zero hidden LLM calls): `/model` mid-session switching
+  within the same API format in `Phase::Idle` via `Record::Open` and `Endpoint` swap (deferring cross-format
+  `portable()` migration to `v2.0.0`'s `Record::Seed`), `/mode` (`auto` <-> `manual` within `.kalita/config.toml`
+  tightening bounds without auto-approving pending `manual` cards), `/cost` and `/context` breakdowns from `State` and
+  `UnloadTracker`, `/rewind` and `/unload` (aliases over `v0.8.0` `Input::Edit`), `/help`, and `/quit`.
+- [ ] Add high-leverage composer primitives and completion alerts: `@path` fuzzy project-file autocomplete triggered
+  only after start-of-input or whitespace after repo trust (FD-pinned `openat(O_DIRECTORY | O_NOFOLLOW)` skipping
+  symlinks, case-insensitively excluding `.git`/`.kalita`, honoring `.gitignore`/`info/exclude`, with bounded DoS caps
+  and single-line sanitization); `! <cmd>` `Phase::Idle`-only local shell passthrough (one active command at a time
+  with `Esc` cancellation, full `BashRunner` invariants and `key_env` scrubbing, no `active_pgids`/agent broker socket
+  injection, no `work/out/` writes, excluded from `journal.jsonl`/provider context, sanitized bounded output); and
+  opt-in completion / `manual`-wait alerts (`notify` = `"off" | "bell" | "osc9"` in `[tui]` with fixed static ASCII
+  `OSC 9` payloads, `tmux` DCS passthrough, and suppression in headless/`TERM=dumb`, replay, short turns, and `Esc`).
+- [ ] Extend workspace trust (`$XDG_STATE_HOME/kalita/` / `TrustPrompt` / non-TTY fail-closed exit `2`) to untrusted
+  repositories containing `AGENTS.md` (or compatible repo instruction files) or project `SKILL.md` directories even
+  when `.kalita/` is absent; open all files via FD-pinned `openat(O_NOFOLLOW | O_NONBLOCK | O_NOCTTY)` +
+  `fstat(S_ISREG)` with root containment and size/depth caps; attach `AGENTS.md` once on the first human turn and
+  on-demand `/skill` bodies at the context tail strictly as untrusted `human: false` notes via `Input::UserWithNote`
+  (leaving `Session.system` and `VERSION = 1` unchanged, zero hidden LLM calls, separate user/project namespaces with
+  no project-over-user shadowing, and zero host auto-execution of helper scripts outside normal `bash` policy).
+
+## v0.10.0: Secret redaction and token-economics benchmarks
 
 Harden stored session data against secret leaks and measure token economics on actual workloads.
 
@@ -159,7 +202,8 @@ Freeze contracts for the single-agent release.
 
 - [ ] Finalize `Event` serialization (or outer UI envelope), `journal.jsonl` `VERSION = 1`, `kalita-memory` event
   schema version, and `kalita-core` port traits.
-- [ ] Lock personal/project config schema and CLI flags.
+- [ ] Lock personal/project config schema (including `[tui]`), CLI flags and deterministic exit codes, and
+  `AGENTS.md`/`SKILL.md` discovery paths and namespace rules.
 - [ ] Verify crash recovery, process/runner invariants, and automated PTY/`vt100` TUI stability (resize storms, output
   floods, paste, panic restore) across end-to-end checks.
 
@@ -218,14 +262,10 @@ workflows, while preserving `v1.0.0` single-agent journal recovery and CLI compa
   permissions, `--scope` path-escape refusal, WAL/`submit` secret redaction, settled `Seed` `work/out/` copying, strict
   fast-forward CAS `submit`/`sync`), and automated PTY/`vt100` multi-peer TUI flood/focus/sanitization tests.
 
-## v2.1.0: Skills and ecosystem standards
+## v2.1.0: MCP and ecosystem adapters
 
-Adopt agent standards last, as outer-layer files and tools outside `kalita-core`.
+Adopt external tool and editor ecosystem adapters last, outside `kalita-core`.
 
-- [ ] Load `AGENTS.md` (and compatible repo instruction files) as initial harness or user context under workspace
-  trust, leaving `Session.system` unchanged.
-- [ ] Load `SKILL.md` skills and helper scripts on demand from user or project directories in separate namespaces (no
-  shadowing of user skills), leaving the base system prompt unchanged.
 - [ ] Restrict MCP server definitions to user config and connect them via host proxies or CLI wrappers (scrubbing
   configured `key_env`) with explicit per-server/per-tool approval (not inheriting `bash` `auto`) and output caps.
 - [ ] Expose structured JSON event streams and editor/CI adapters (such as ACP) over stdio or `0600` Unix sockets.

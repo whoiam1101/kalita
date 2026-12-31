@@ -3,10 +3,11 @@
 English | [Русский](tui.ru.md)
 
 Design specification for Kalita's terminal interface across `v0.5.0` (headless CLI), `v0.7.0` (minimal TUI foundation),
-`v0.8.0` (operator control and inspection), `v1.0.0` (contract freeze and verification), and `v2.0.0` (self-managing
-agent team monitoring `1 -> N -> 1`). This is a living design reference: layout and keybinding details may evolve during
-implementation while preserving crate boundaries, terminal security invariants, and calm minimalism. Interactive visual
-preview (Russian): [tui-preview.html](tui-preview.html).
+`v0.8.0` (operator control and inspection), `v0.9.0` (daily-driver ergonomics, onboarding, and skills), `v0.10.0`
+(secret redaction), `v1.0.0` (contract freeze and verification), and `v2.0.0` (self-managing agent team monitoring
+`1 -> N -> 1`). This is a living design reference: layout and keybinding details may evolve during implementation while
+preserving crate boundaries, terminal security invariants, and calm minimalism. Interactive visual preview (Russian):
+[tui-preview.html](tui-preview.html).
 
 Aligned with [DOCTRINE.md](../DOCTRINE.md), [ROADMAP.md](../ROADMAP.md), [docs/architecture.html](architecture.html),
 [docs/memory.md](memory.md), and [docs/team.md](team.md).
@@ -23,8 +24,8 @@ Kalita's interface follows two rules: **zero unnecessary chrome** and **zero ope
 - **Zero overhead for `N = 1` (Doctrine #18)**: while one agent runs, no team chrome appears. When the run expands
   (`1 -> N`), a compact observation layer appears and collapses cleanly when the team finishes (`N -> 1`).
 - **Staged delivery without future scaffolding (Doctrine #18)**: this document describes the end-to-end target design,
-  but each milestone (`v0.5.0`, `v0.7.0`, `v0.8.0`, `v2.0.0`) adds only the `UiEvent`/`UiAction` variants, modules, and
-  screens needed by that milestone.
+  but each milestone (`v0.5.0`, `v0.7.0`, `v0.8.0`, `v0.9.0`, `v2.0.0`) adds only the `UiEvent`/`UiAction` variants,
+  modules, and screens needed by that milestone.
 - **Roadmap alignment**: the changed-files and unified diff inspector (`ChangedFiles` / `DiffLoaded`, Section 7.1)
   ships in `v0.8.0`; an interactive TUI memory graph browser is intentionally omitted because `kalita mem graph` CLI
   already covers graph visualization ([docs/memory.md](memory.md)), leaving only collapsed `[memory]` attachment markers
@@ -57,6 +58,8 @@ alter terminal behavior, `osc52`, or `$EDITOR` selection):
 | `osc52` | `bool` (`true`) | Allow write-only clipboard copy via `OSC 52` |
 | `subtle_tint` | `bool` (`false`) | Optional soft background tint for diffs/composer when `COLORTERM=truecolor|24bit` |
 | `max_prose_width` | `u16` (`100`) | Soft prose wrap width on wide terminals (`width > 110`) |
+| `notify` (`v0.9.0+`) | `"off" \| "bell" \| "osc9"` (`"off"`) | Optional completion / `manual`-wait terminal alert |
+| `notify_after_s` (`v0.9.0+`) | `u64` (`10`) | Minimum turn duration (seconds) before emitting a completion alert (`manual` alerts immediately) |
 
 Standard environment variables `NO_COLOR` (disables ANSI colors while keeping structural `Bold`/`Dim`/`Underline`) and
 `TERM=dumb` (forces headless non-TUI mode) are respected automatically.
@@ -97,6 +100,26 @@ Standard environment variables `NO_COLOR` (disables ANSI colors while keeping st
   - `SessionList(Vec<SessionSummaryDto>)` — session summaries for the switch/resume palette.
   - `EditorFinished(EditorResultDto)` — completion of synchronous `$EDITOR` handoff (composer draft return or
     `Input::Edit` result for `transcript.json`).
+- **Stage `v0.9.0` (daily-driver ergonomics, onboarding, and skills):**
+  - Extend `SessionMetaDto` and `SessionSummaryDto` with `title: Option<String>` (loaded from an `0600` `O_NOFOLLOW`
+    sidecar metadata file inside `sessions/<id>/`, keeping `journal.jsonl` at `VERSION = 1`).
+  - `OnboardingPrompt(ConfigSetupDto)` — interactive first-run setup (triggered strictly on `NotFound` for the default
+    user config `$XDG_CONFIG_HOME/kalita/config.toml` / `~/.config/kalita/config.toml`, never on corrupt/symlinked
+    configs) and `/config` view/editor carrying provider presets, custom `base_url` fields, configured endpoints,
+    `key_env` presence flags (allowing omitted `key_env` on local loopback endpoints; never passing raw secret values),
+    and validation errors.
+  - `OptionsUpdated(TuiOptions)` — pushes updated user `[tui]` settings (`notify`, `notify_after_s`, `subtle_tint`,
+    `max_prose_width`) live after `SaveConfig`.
+  - `PathCandidates(Vec<String>)` — host-collected project-relative paths for `@path` fuzzy autocomplete (gated on repo
+    trust, FD-pinned `openat(O_DIRECTORY | O_NOFOLLOW)` skipping symlinks, case-insensitively excluding `.git`/`.kalita`,
+    honoring `.gitignore`/`info/exclude`, bounded DoS caps, single-line sanitized).
+  - `LocalCommandOutput { id, chunk, truncated_bytes }` / `LocalCommandFinished { id, exit_summary, elapsed_ms }` —
+    sanitized bounded output for `! <cmd>` local shell passthrough (excluded from `journal.jsonl`, `work/out/`, and
+    provider context; costing zero LLM turns).
+  - `ModelList(Vec<ModelOptionDto>)` and `SkillList(Vec<SkillSummaryDto>)` — selectable configured same-format
+    endpoints/models (`/model`) and namespaced user/project `SKILL.md` entries (`/skill`).
+  - `ContextReport(ContextReportDto)` — host-side `UnloadTracker` and per-turn breakdown supplementing `State` totals
+    for `/cost` and `/context`.
 - **Stage `v2.0.0` (teams `1 -> N -> 1`):**
   - Per-peer routing: `PeerCore { peer_id, event: kalita_core::Event }` and `peer_id: String` on all per-peer events
     (`CommandOutput`, `CommandFinished`, `OutputFileLoaded`, `TranscriptDiff`, `ApprovalPromptDto`), plus
@@ -144,6 +167,27 @@ Standard environment variables `NO_COLOR` (disables ANSI colors while keeping st
     config ceilings.
   - `SwitchSession(session_id)` — switches sessions (requires settling/confirming active runs; `session.lock`/
     `team.lock` contention, untrusted `.kalita/`, and `v1 -> v2` upgrade errors surface via `Event::Problem`).
+- **Stage `v0.9.0`:**
+  - `RequestConfig` (`/config`, allowed mid-turn) and `SaveConfig(ConfigPatchDto)` — validates and atomically writes
+    the default user config (`0700`/`0600` temp + `renameat` + `fsync`, verifying parent dir and any existing target
+    via `O_NOFOLLOW`, ignoring `.kalita/config.toml`, storing only `key_env` names or `None` for local loopback
+    endpoints, never raw API keys). Aborting first-run `OnboardingPrompt` via `Esc`/`Ctrl+C` exits cleanly without
+    creating or modifying any file; in-session `/config` dismisses the overlay.
+  - `NewSession` (`/new`, `/clear`) and `ForkSession` (`/fork`, cloning settled host-validated `journal.jsonl` +
+    `O_NOFOLLOW`/`S_ISREG` `work/out/` into fresh `0600` files + `Record::Open { parent: Some(..) }`) — `Phase::Idle`
+    only; `RenameSession { title }` (`/rename`, single-line sanitized sidecar metadata, allowed mid-turn).
+  - `RequestModels`, `SwitchModel { endpoint, model }` (`/model`, same-format switching via `Record::Open` + host
+    `Endpoint` swap, `Phase::Idle` only; cross-format `portable()` deferred to `v2.0.0`'s `Record::Seed`),
+    `SetMode(UiMode)` (`kalita-tui`-owned flat DTO for `/mode`, allowed mid-turn within `.kalita/config.toml` tightening
+    bounds and never auto-approving already-pending `ApprovalRequested` cards), and `RequestContextReport` (`/cost`,
+    `/context`, allowed mid-turn).
+  - `RequestPathCandidates { query }` (`@path`, gated on repo trust), `RunLocalCommand { command }` (`! <cmd>`,
+    `Phase::Idle` only, max 1 active local command at a time, bypassing `manual` since operator-typed, running with
+    `BashRunner` invariants and `key_env` scrubbing without `active_pgids`/agent broker socket injection or `work/out/`
+    writes), `CancelLocalCommand { id }` (`Esc` cancels active local command), and `RequestSkills` /
+    `InvokeSkill { namespace, name, args }` (`/skill`, attaches `SKILL.md` as an untrusted `human: false` note via
+    `Input::UserWithNote` — runs immediately in `Idle` or queues into `State.inbox` when busy, never auto-executing
+    helper scripts on the host).
 - **Stage `v2.0.0`:**
   - Per-peer routing: `SubmitText { target_peer: Option<String>, text }` (excludes `Pending`, `Retired`, `Failed`),
     `scope: DiffScope` on `RequestDiff`, `peer_id` on `RequestOutputFile`, `OpenEditor`, `EditContext`.
@@ -195,6 +239,7 @@ incoming `UiEvent`s (and without stdin races during `$EDITOR`/`Ctrl+Z`), the loo
   - `v0.7.0`: `lib.rs`, `events.rs`, `terminal.rs`, `sgr.rs`, `composer.rs`, `markdown.rs`, `state/` (`mod.rs`,
     `stream.rs`, `approval.rs`), `render/` (`mod.rs`, `stream.rs`, `status.rs`, `composer.rs`).
   - `v0.8.0`: adds `overlay/` (`mod.rs`, `palette.rs`, `diff.rs`, `inspector.rs`).
+  - `v0.9.0`: extends `overlay/` with `onboarding.rs`, `completion.rs`, and `help.rs` (plus `notify.rs`).
   - `v2.0.0`: adds `team/` (`mod.rs`, `state.rs`, `strip.rs`, `overlay.rs`).
 
 ## 4. Visual Language, Readability, and Polish
@@ -319,17 +364,32 @@ AUTO · A2 Run 8s · team 3/4 · total 5/16 · $1.18/$5.00
   preview of the latest queued message.
 - **Bracketed Paste (`CSI ? 2004 h`):** paste never triggers `Enter`, enforces a `<= 1 MB` cap, passes through the
   sanitizer (stripping ESC/C0/C1/BiDi, normalizing `\r\n`/`\r` -> `\n`), and is **completely ignored** on `Approval`
-  and `TrustPrompt` screens (defense against `\x1b[201~` pastejacking). Large pastes (`> 12` lines or `> 1 KB`) fold
-  into an inline chip `[pasted 64 lines]` that can be expanded (`Enter` on the focused chip, `Alt+E`, or via `$EDITOR`
-  with `Ctrl+G`) or deleted with a single `Backspace`.
+  and `TrustPrompt` screens (defense against `\x1b[201~` pastejacking). Inside `OnboardingPrompt`/`/config`, paste is
+  single-line sanitized into the focused text field and never auto-submits. Pasted text and folded `[pasted N lines]`
+  chips **never** trigger `/` commands, `@path` lookups, or `! <cmd>` execution. Large pastes (`> 12` lines or
+  `> 1 KB`) fold into an inline chip `[pasted 64 lines]` that can be expanded (`Enter` on the focused chip, `Alt+E`, or
+  via `$EDITOR` with `Ctrl+G`) or deleted with a single `Backspace`.
+- **Slash commands, `@path`, and `! <cmd>` (`v0.8.0` / `v0.9.0`):**
+  - `/` at column 0 of line 1 opens unified command completion/palette supporting inline arguments (`/config`, `/new`,
+    `/clear`, `/resume`, `/rename <title>`, `/fork`, `/model`, `/mode`, `/cost`, `/context`, `/rewind`, `/unload`,
+    `/skill <ns>:<name> [args]`, `/diff`, `/mouse`, `/copy`, `/help`, `/quit`); unknown `/...` shows a factual hint
+    instead of submitting to the model, and a leading space or `//` sends literal `/` text.
+  - `@path` triggers strictly at start-of-input or after whitespace (`(^|\s)@`, never mid-word like `foo@bar.com`) once
+    repo trust is settled; `Tab` or `Enter` inserts only the normalized relative path token (while the popup is open,
+    `Tab` completes `@path` instead of `v2.0.0` peer cycling, and `Esc` closes the popup without interrupting a turn).
+  - `! <cmd>` (or `!<cmd>`) triggers strictly on line 1 at column 0 in `Phase::Idle` (empty `!` is ignored; a leading
+    space sends literal `!`); at most one local command runs at a time, with `P0` status `Local` and `Esc` sending
+    `CancelLocalCommand { id }`.
 - **Editing and history:** standard readline bindings work in the composer without conflict (`Ctrl+A`/`Ctrl+E`,
   `Ctrl+U`/`Ctrl+K`, `Ctrl+W`, `Home`/`End`, `Alt+←/→`) strictly by grapheme cluster. `↑`/`↓` on the first/last line
   navigate prompt history derived from in-memory session state and `journal.jsonl` (no separate plaintext history file
   on disk).
 - **Cyrillic layout support (ЙЦУКЕН -> QWERTY):** physical-key normalization applies to all `Ctrl+`/`Alt+` chords
-  **and** all single-key bindings in modal modes (Stream Browse, `Approval`, `Roster`/`Feed`/`Board`, `Diff`), while
-  leaving normal Russian text entry untouched. `/` opens the palette strictly at column 0 of an empty composer;
-  `Ctrl+P` (`Ctrl+З`) works regardless of keyboard layout.
+  **and** all single-key navigation/confirm bindings in modal screens (Stream Browse, `Approval`, `Roster`/`Feed`/
+  `Board`, `Diff`, `OnboardingPrompt`/`/config`, `/model`, `/skill`, `/help`), while leaving free-text fields untouched.
+  `OnboardingPrompt`/`/config` and `/cost`/`/context` support scrollable narrow/short panes (`40..=60` cols,
+  `height < 20`) and `NO_COLOR` non-color markers (`[ok]`/`[missing]` + `Bold`/`Underline`). `Ctrl+P` (`Ctrl+З`) works
+  regardless of keyboard layout.
 
 ### 5.2. Synchronous `$EDITOR` Handoff (Security and TTY)
 
@@ -386,9 +446,17 @@ Operator safety in `manual`/`ask` mode (Doctrine #13, `v0.7.0` base, `v0.8.0` ru
   - Defaults to `mouse_capture = true` (wheel scroll and clicking blocks/peers); native terminal selection works via
     `Shift+drag` (Linux/`tmux`) or `Option+drag`/`Fn+drag` (macOS). Toggled live with **`F2`** (or `/mouse`).
   - Outbound `OSC 52` (`Ctrl+Y` / `y` in Stream Browse / `/copy`) is strictly **write-only** (never emits `OSC 52;c;?`
-    read queries), copies only sanitized and (`v0.9.0+`) secret-redacted text, enforces a `<= 64 KB` cap (wrapping in
+    read queries), copies only sanitized and (`v0.10.0+`) secret-redacted text, enforces a `<= 64 KB` cap (wrapping in
     DCS passthrough under `tmux` and emitting a status notice on truncation or macOS Terminal.app), and can be disabled
     via user config `tui.osc52 = false`.
+  - **Completion and `manual`-wait alerts (`v0.9.0+`, `tui.notify` = `"off" | "bell" | "osc9"`):** defaults to `"off"`.
+    When `"osc9"`, emits **only fixed static ASCII payloads** (e.g. `Kalita: ready` / `Kalita: approval required` —
+    zero untrusted repo, branch, title, command, or model interpolation, and never `OSC 9;4;...` progress sequences),
+    terminated with BEL and wrapped in `tmux` DCS passthrough (`\x1bPtmux;\x1b\x1b]9;...\x07\x1b\\`). Suppressed in
+    headless/`TERM=dumb` mode, during `SessionLoaded` journal replay, on operator `Esc` (`Stop::Interrupted`), and on
+    turns shorter than `notify_after_s` (unless `notify_after_s == 0`; `manual` bursts coalesce on `0 -> 1` queue
+    transitions and reset the unattended turn timer on operator approval interaction; `! <cmd>` does not trigger
+    `notify`).
 
 ### 5.5. Conflict-Free Keymap
 
@@ -398,7 +466,8 @@ Operator safety in `manual`/`ask` mode (Doctrine #13, `v0.7.0` base, `v0.8.0` ru
 | `Ctrl+A`/`E`/`U`/`K`/`W`, `Home`/`End`, `Alt+←/→` | Composer | Standard grapheme-cluster readline editing (no collisions) |
 | `PgUp` / `PgDn` | Everywhere | Page-scroll primary stream |
 | `Ctrl+X` (`Ctrl+Ч`) | Global | Toggle **Stream Browse Mode** (`j/k/u/d/g/G/e/o/y`) |
-| `Ctrl+P` (`Ctrl+З`) or `/` (empty composer col 0) | Global (`v0.8.0+`) | Command palette (sessions, limits, rewind, `work/out`, `/mouse`) |
+| `Ctrl+P` (`Ctrl+З`) or `/` (line 1 col 0) | Global (`v0.8.0+`) | Command palette / slash commands (`v0.8.0`: sessions, limits, rewind, `work/out`, `/diff`, `/mouse`, `/copy`; `v0.9.0`: `/config`, `/new`, `/clear`, `/resume`, `/rename`, `/fork`, `/model`, `/mode`, `/cost`, `/context`, `/unload`, `/skill`, `/help`, `/quit`) |
+| `@` (start or after whitespace) / `! <cmd>` (line 1 col 0) | Composer (`v0.9.0+`) | Fuzzy `@path` file autocomplete / `Phase::Idle` local shell passthrough |
 | `Ctrl+R` (`Ctrl+К`) | Global | Open `manual` approval queue |
 | `Ctrl+O` (`Ctrl+Щ`) | Global (`v0.8.0+`) | Inspect `work/out/` and `transcript.json` diffs |
 | `Alt+D` or `F3` (or `/diff`) | Global (`v0.8.0+`) | Changed files and unified diff overlay |
@@ -467,7 +536,7 @@ One toggleable overlay (`1` Roster · `2` Feed · `3` Board), dismissed with `Es
   - read untracked files (including nested paths) via component-by-component `openat(..., O_DIRECTORY | O_NOFOLLOW)`
     plus final `openat(O_NOFOLLOW | O_NONBLOCK)` + `fstat(S_ISREG)` with a size cap;
   - run inside a killable process group with timeout and output byte caps;
-  - allowlist `RequestDiff` paths against the current `ChangedFilesDto` and redact secrets (`v0.9.0+`).
+  - allowlist `RequestDiff` paths against the current `ChangedFilesDto` and redact secrets (`v0.10.0+`).
 - **Layout:** split view (`width >= 90`) with file list on the left and unified diff on the right; single-pane `Tab`
   toggle on narrow/short panes. In `v2.0.0` (`isolated`), files group under `kalita/team-<run>` vs peer `worktree`s
   (marking `unsubmitted` files and open `claim`s).
@@ -476,11 +545,11 @@ One toggleable overlay (`1` Roster · `2` Feed · `3` Board), dismissed with `Es
 
 - **`transcript.json` diffs (`v0.8.0`):** `TranscriptDiffDto` surfaces edit origin (`Model` / `Plan` / `Operator`),
   affected message roles (`user`/`assistant`/`tool`, highlighting `user` edits), and a bounded diff with visible
-  escaping and secret redaction.
+  escaping and secret redaction (`v0.10.0+`).
 - **Safe `work/out/` reads:** `RequestOutputFile { out_path, offset }` accepts **only** single-component filenames
   recorded in `Record::Begin { out }` for the active session (or `peer_id` in `v2.0.0`), opens via
   `openat(work_out_dirfd, name, O_NOFOLLOW | O_RDONLY | O_NONBLOCK)` + `fstat(S_ISREG)`, reads a bounded page from
-  `offset`, and applies secret redaction (`v0.9.0+`) and strict sanitization.
+  `offset`, and applies secret redaction (`v0.10.0+`) and strict sanitization.
 
 ## 8. Terminal Security, Resilience, and Performance
 
@@ -490,9 +559,9 @@ sandbox.
 
 ### 8.1. Stateful ECMA-48 and BiDi Sanitizer
 
-All external text passes through a deterministic **stateful ECMA-48 automaton** (one instance per `CommandOutput` and
-`Live` stream, with a `<= 256`-byte pending-sequence cap so sequences like `\x1b]52;...` split across chunk boundaries
-can neither bypass filtering nor grow memory unboundedly).
+All external text passes through a deterministic **stateful ECMA-48 automaton** (one instance per `CommandOutput`,
+`LocalCommandOutput`, and `Live` stream, with a `<= 256`-byte pending-sequence cap so sequences like `\x1b]52;...` split
+across chunk boundaries can neither bypass filtering nor grow memory unboundedly).
 
 Filtered classes: 7-bit `ESC` (`CSI`, `OSC` including `OSC 52`/`OSC 8`/`OSC 0,2`, `DCS`, `APC`, `PM`, `SOS`, plus
 2-byte/nF `ESC` such as `ESC c`, `ESC ( 0`, `ESC 7`/`8`), 8-bit `C1` (`0x80..=0x9F`, including `0x90`, `0x98`, `0x9B`,
@@ -502,22 +571,23 @@ Filtered classes: 7-bit `ESC` (`CSI`, `OSC` including `OSC 52`/`OSC 8`/`OSC 0,2`
 
 Four strict modes:
 
-1. **Single-line strict** (`git` paths, `label`, `submit --title`, `board --scope`, `Failed(reason)`, session names):
-   also collapses `\n`, `\r`, `\t` to spaces, preventing line-forging in headers and tables.
+1. **Single-line strict** (`git` paths, `PathCandidates`, `label`, `submit --title`, `board --scope`,
+   `Failed(reason)`, session titles, `SkillSummaryDto`, `ModelOptionDto`): also collapses `\n`, `\r`, `\t` to spaces,
+   preventing line-forging in headers, tables, and pickers.
 2. **Multi-line strict** (Markdown, `board`, `PeerMessage`, `memory`, `OutputFileLoaded`, `Event::Problem`, headless
    `stderr`, and headless `stdout` when `stdout` is a TTY): preserves `\n` and spaces-expanded tabs while stripping all
    forbidden sequences. `pulldown-cmark` rendering **never emits `OSC 8`**.
 3. **Visible escaping (WYSIWYG)** (`ApprovalPromptDto`, `TranscriptDiff`, `DiffLoaded`): renders hidden
    ESC/C0/`\r`/`0x7F`/C1/BiDi/Tag characters as explicit tokens (`\x1b`, `\r`, `\u{202E}`) with a `[! hidden chars]`
    warning, eliminating WYSIWYG/TOCTOU mismatches.
-4. **`CommandOutput` SGR-to-`Style` parser:** normalizes `\r`/`\r\n` progress overwrites and maps only a strict basic
-   SGR allowlist (`0`, `1`, `2`, `30..=37`, `39`, `90..=97`; rejecting `7` inverse, `8` conceal, colon sub-params `:`,
-   private markers `?`/`>`, and any compound code containing a disallowed param) into typed `ratatui::style::Style`
-   `Span`s with line-end reset. **Zero raw `ESC` bytes ever enter `ratatui::Buffer`.**
+4. **`CommandOutput` / `LocalCommandOutput` SGR-to-`Style` parser:** normalizes `\r`/`\r\n` progress overwrites and
+   maps only a strict basic SGR allowlist (`0`, `1`, `2`, `30..=37`, `39`, `90..=97`; rejecting `7` inverse, `8`
+   conceal, colon sub-params `:`, private markers `?`/`>`, and any compound code containing a disallowed param) into
+   typed `ratatui::style::Style` `Span`s with line-end reset. **Zero raw `ESC` bytes ever enter `ratatui::Buffer`.**
 
-Host-side streaming secret redaction (`v0.9.0+`) uses line buffering / tail overlap so secrets split across
-`CommandOutput` chunks cannot leak; redaction also applies to `DiffLoaded`, `OutputFileLoaded`, `TranscriptDiff`,
-`BoardSnapshot`, `TeamFeed`, and `[memory]` (`Record::User { human: false }`) notes.
+Host-side streaming secret redaction (`v0.10.0+`) uses line buffering / tail overlap so secrets split across
+`CommandOutput` / `LocalCommandOutput` chunks cannot leak; redaction also applies to `DiffLoaded`, `OutputFileLoaded`,
+`TranscriptDiff`, `BoardSnapshot`, `TeamFeed`, and `[memory]` (`Record::User { human: false }`) notes.
 
 ### 8.2. Terminal Hygiene, Signals, and Panics
 
@@ -541,32 +611,43 @@ Host-side streaming secret redaction (`v0.9.0+`) uses line buffering / tail over
 
 ### 8.3. Memory Caps and Backpressure
 
-- Each command block holds a bounded preview ring buffer (`<= 256` lines / `<= 64 KB`); full logs remain in `work/out/`
-  and page on demand.
+- Each command block (agent `bash` and `v0.9.0` `! <cmd>`) holds a bounded preview ring buffer (`<= 256` lines /
+  `<= 64 KB`); full agent logs remain in `work/out/` and page on demand.
 - Stream layout is virtualized: only visible blocks lay out per frame, with lazy height-cache invalidation on width
   changes.
-- The `UiEvent` channel coalesces `CommandOutput`/`Live` bursts without delaying critical events (`Saved`,
-  `ApprovalRequested`, `Problem`, `Interrupt`, `SessionLoaded`).
+- The `UiEvent` channel coalesces `CommandOutput`/`LocalCommandOutput`/`Live` bursts without delaying critical events
+  (`Saved`, `ApprovalRequested`, `Problem`, `Interrupt`, `SessionLoaded`).
 
-### 8.4. Critical Screens: Unfamiliar `.kalita/` and `kill -9` Recovery
+### 8.4. Critical Screens: Onboarding, Unfamiliar Workspace, and `kill -9` Recovery
 
-- **Unfamiliar `.kalita/` (`v0.4.0` / `v0.7.0` TUI / `v2.0.0`):** scanned via `O_NOFOLLOW`; config, sessions, memory,
-  teams, and git branch stay unloaded until operator choice. Even after trusting, **foreign sessions, team runs, and
-  dotfiles never auto-resume** — explicit selection or `--resume` is required.
+- **Startup modal precedence (`v0.9.0+`):** `OnboardingPrompt` (missing default user config `NotFound`) ->
+  `TrustPrompt` (unfamiliar `.kalita/`, `AGENTS.md`, or project `SKILL.md`) -> active session.
+- **First-run `OnboardingPrompt` (`v0.9.0`):** triggered only on `NotFound` for the default user config path in
+  interactive TTY mode (corrupt/symlinked configs and non-TTY runs fail closed with exit `1`). Ignores
+  `.kalita/config.toml`; `Esc`/`Ctrl+C` exits cleanly without creating or modifying any file.
+- **Unfamiliar `.kalita/` or repo instructions (`v0.4.0` / `v0.7.0` TUI / `v0.9.0` / `v2.0.0`):** scanned via
+  `O_NOFOLLOW`; config, sessions, memory, teams, git branch, and (`v0.9.0+`) repo `AGENTS.md`, project `SKILL.md`, and
+  `@path` completion stay unloaded until operator choice (including fresh clones without `.kalita/` that contain
+  `AGENTS.md` or project `SKILL.md`). Even after trusting, **foreign sessions, team runs, and dotfiles never
+  auto-resume** — explicit selection, `--resume`, or (on an already-trusted repo) `-c`/`--continue` is required.
 - **`kill -9` recovery (`Stop::Crash`):** shows a clear banner naming the interrupted command (`RunStatus::Unknown`,
-  never auto-rerun per Doctrine #10) with quick access to `work/out/`; for `N > 1`, displays a `RunPaused` banner
-  listing `Paused` peers and explicit `ResumeRun` (`R` in Roster or banner action).
+  never auto-rerun per Doctrine #10, including under `-c`/`--continue`) with quick access to `work/out/`; for `N > 1`,
+  displays a `RunPaused` banner listing `Paused` peers and explicit `ResumeRun` (`R` in Roster or banner action).
 
-## 9. Headless CLI (Non-Interactive Mode, `v0.5.0+` and `v2.0.0`)
+## 9. Headless CLI (Non-Interactive Mode, `v0.5.0+`, `v0.9.0`, and `v2.0.0`)
 
 Activated whenever `stdin` **or** `stdout` is not a TTY, `TERM=dumb`, or `--non-interactive` (`-p` / `--print`) is
 passed:
 
 - **Streams:** `stdout` emits **only** the final completing agent's answer (passed through multi-line strict
   sanitization **when `stdout` is a TTY**, left raw when piped); `stderr` emits deterministic sanitized progress,
-  `Event::Problem`, and error lines (prefixed `[peer:<id>]` when `N > 1`).
-- **Fail closed without TTY:** any `manual`/`ask` prompt (`bash`, `recruit`, `submit`) or unconfirmed `.kalita/`
-  without a TTY fails closed immediately, never hanging for input.
+  `Event::Problem`, and error lines (prefixed `[peer:<id>]` when `N > 1`). Headless and `TERM=dumb` runs **never**
+  emit `BEL` or `OSC 9` notifications.
+- **Fail closed without TTY:** missing/corrupt default user config fails closed with exit `1` (never launching
+  onboarding); any `manual`/`ask` prompt (`bash`, `recruit`, `submit`) or unconfirmed `.kalita/` / `AGENTS.md` /
+  project `SKILL.md` without a TTY fails closed immediately with exit `2`, never hanging for input. `-c`/`--continue`
+  (mutually exclusive with `--resume`/`--session`) checks repo trust first, fails with exit `1` if no prior session
+  exists in headless mode, and exits `4` on `Stop::Crash` without rerunning.
 - **Deterministic exit codes:**
 
 | Code | Meaning (`N = 1` and `N > 1`) |
@@ -587,6 +668,8 @@ passed:
 | `v0.5.0` | Pure `kalita_core::sanitize`; headless CLI (`--non-interactive`/`-p`, `stdout`/`stderr`, exit codes, non-TTY fail-closed `manual` and `.kalita/`). |
 | `v0.7.0` | `kalita-tui` crate: `TuiOptions`, `SessionLoaded`, Alternate Screen, borderless stream, DEC 2026, 0 FPS idle (`tty_reader`), `SIGWINCH` reflow, panic/`SIGTERM`/`Ctrl+Z` restore, `TrustPrompt`, baseline non-stealing `manual` (`AllowOnce`/`Deny`), composer (Bracketed Paste, graphemes, Cyrillic, `State.inbox` queue), Stream Browse Mode, Markdown without `OSC 8`, SGR->`Style`, ANSI-16 status bar, `OSC 52`. |
 | `v0.8.0` | `AllowRule` (`~/.config/kalita/` only + preview), `ro` metadata, changed-files & unified diff inspector (`Alt+D`/`F3`), `transcript.json` diffs & paged `work/out/` (`Ctrl+O`), palette (`Ctrl+P`), `SwitchSession`, `Input::Edit` & synchronous `$EDITOR` handoff, `UpdateLimits`, `[memory]` markers. |
+| `v0.9.0` | First-run TUI config onboarding (`NotFound` only) & `/config` (atomic `0700`/`0600`, local empty `key_env` ok, zero raw keys), CLI `-c`/`--continue`, `/new` (`/clear`), `/resume`, `/rename`, `/fork`, same-format `/model`, `/mode`, `/cost`/`/context`, `/rewind`, `/unload`, `/help`, `/quit`, `@path` autocomplete, `Phase::Idle` `! <cmd>` local shell with `Esc` cancel, opt-in static `bell`/`OSC 9` alerts, trust-gated `AGENTS.md` + on-demand `SKILL.md` (`/skill`) via `Input::UserWithNote`. |
+| `v0.10.0` | Host-side streaming secret redaction across `CommandOutput`, `LocalCommandOutput`, `DiffLoaded`, `OutputFileLoaded`, `TranscriptDiff`, `OSC 52`, and memory/journal storage. |
 | `v1.0.0` | Freeze `UiEvent`/`UiAction`, `[tui]` config schema, and CLI exit codes; full single-agent verification. |
 | `v2.0.0` | Per-peer routing (`peer_id`, `1 -> N` `A1` promotion, `SessionLoaded` per-peer replay), adaptive peer strip (`N = 1..16`), background throttling, team overlay (Roster / Feed / Board), `ResumePeer` / `ResumeRun`, worktree diff grouping, multi-peer `manual` queue (`bash`/`recruit`/`submit`), headless `[peer:<id>]`. |
 
@@ -612,6 +695,15 @@ reaping per [CONTRIBUTING.md](../CONTRIBUTING.md)):
      `[truncated]`, non-git `branch: None`), `TranscriptDiff` (origin + `role: user` highlight), paged
      `OutputFileLoaded`, `Ctrl+P` palette, `SwitchSession`, `Phase::Idle` guard on `EditContext`/`OpenEditor`,
      `UpdateLimits` bounds.
+   - `v0.9.0`: onboarding/`/config` validation (rejecting raw secrets/invalid env names while allowing omitted
+     `key_env` on local loopback endpoints, narrow/short panes, ЙЦУКЕН, `NO_COLOR`, clean `Esc` abort),
+     `/new`/`/clear`/`/rename`/`/fork`/`/model`/`/mode`/`/cost`/`/context`/`/rewind`/`/unload`/`/help`/`/quit` plus
+     `Phase::Idle` guards (and `SetMode` preserving pending `manual` cards), `@path` boundary (`foo@bar.com` ignored)
+     and Bracketed Paste non-triggering for `/`/`!`/`@`, `! <cmd>` sanitized bounded local blocks + `CancelLocalCommand`,
+     namespaced `/skill` invocation, and `notify` static `OSC 9`/`bell` emission and suppression (`now: Millis`, short
+     turns, `Esc`, `SessionLoaded` replay, `manual` burst coalescing).
+   - `v0.10.0`: host-side streaming secret redaction across chunk splits in `CommandOutput`, `LocalCommandOutput`,
+     `DiffLoaded`, `OutputFileLoaded`, `TranscriptDiff`, and `OSC 52`.
    - `v2.0.0`: `N = 1` (0 chrome) -> `A1` promotion -> `N = 16` peer-strip overflow at 60 cols, `SessionLoaded`
      per-peer replay (`A1..AN`), per-peer scroll & draft preservation, `Waiting(None)` vs `Waiting(Some)` +
      `timer_suspended`, `ResumePeer` (`Paused` + `Idle { Limit }`) and `ResumeRun`, `Board` overlap/`owner_state`, and
@@ -623,10 +715,17 @@ reaping per [CONTRIBUTING.md](../CONTRIBUTING.md)):
    - TTY restoration (DEC 2026 end, Alternate Screen, raw mode, no duplicate Kitty pop) on normal exit, double-`Ctrl+C`,
      `Ctrl+Z` (`SIGTSTP`/`SIGCONT`), `SIGTERM`, and synthetic panic with sanitized panic payload verification;
    - synchronous `$EDITOR` handoff (stub editor script verifying TTY release, `0600` temp file, resume, and redraw);
+   - (`v0.9.0`) first-run onboarding atomic `0700`/`0600` save and clean `Esc`/`Ctrl+C` abort with TTY restore,
+     `! <cmd>` streaming + `Esc` PGID teardown + scrubbed `key_env`, real `BEL`/static `OSC 9` (plus `tmux` DCS)
+     emission/suppression, and interactive `-c`/`--continue` with `TrustPrompt`/`Stop::Crash`;
    - (`v2.0.0`) multi-peer flood with background throttling, `board`/`DM`/`submit` sanitization, and `manual` focus.
 3. **Tier 3 — Non-interactive piped CLI tests without PTY (`std::process::Command`):**
    - (`v0.5.0` and `v2.0.0`) `stdout` (final answer only) vs `stderr` (`[peer:<id>]` and `Event::Problem`), TTY
      `stdout` sanitization under `--non-interactive`, forced headless under `TERM=dumb`;
    - deterministic exit-code matrix (`0`, `1`, `2`, `3`, `4`, `130`);
+   - (`v0.9.0`) missing or corrupt/symlinked default user config failing closed with exit `1` without hanging,
+     headless `-c`/`--continue` (latest session resume, no-prior-session exit `1`, mutual exclusion with
+     `--resume`/`--session`, untrusted `.kalita/` exit `2`, `Stop::Crash` exit `4`), untrusted repo `AGENTS.md` /
+     project `SKILL.md` fail-closed exit `2`, and zero `BEL`/`OSC 9` emitted in headless/`TERM=dumb` mode;
    - fail-closed refusal (`code 2`) on `manual`/`ask` (`bash`, `recruit`, `submit`) and unfamiliar `.kalita/` when
      `stdin` or `stdout` is not a TTY.

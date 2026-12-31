@@ -478,7 +478,8 @@
           <tr><td><code>Ctrl+R</code> (<code>Ctrl+К</code>)</td><td>Глобально</td><td>Открыть очередь подтверждений <code>manual</code> (<code>Esc</code> сворачивает без <code>Deny</code>)</td></tr>
           <tr><td><code>Alt+D</code> / <code>F3</code> (или <code>/diff</code>)</td><td><code>v0.8.0+</code></td><td>Изменённые файлы и unified diff (с группировкой worktree в <code>v2.0.0</code>)</td></tr>
           <tr><td><code>Ctrl+O</code> (<code>Ctrl+Щ</code>)</td><td><code>v0.8.0+</code></td><td>Инспектор <code>work/out/</code> и диффов <code>transcript.json</code></td></tr>
-          <tr><td><code>Ctrl+P</code> (<code>Ctrl+З</code>) или <code>/</code> (кол. 0)</td><td><code>v0.8.0+</code></td><td>Командная палитра (сессии, лимиты, rewind, <code>/mouse</code>)</td></tr>
+          <tr><td><code>Ctrl+P</code> (<code>Ctrl+З</code>) или <code>/</code> (строка 1, кол. 0)</td><td><code>v0.8.0+</code></td><td>Командная палитра и slash-команды (<code>v0.8.0</code>: сессии, лимиты, rewind, <code>/mouse</code>; <code>v0.9.0</code>: <code>/config</code>, <code>/new</code>, <code>/clear</code>, <code>/resume</code>, <code>/rename</code>, <code>/fork</code>, <code>/model</code>, <code>/mode</code>, <code>/cost</code>, <code>/context</code>, <code>/unload</code>, <code>/skill</code>, <code>/help</code>, <code>/quit</code>)</td></tr>
+          <tr><td><code>@</code> (после пробела) / <code>! &lt;cmd&gt;</code> (кол. 0)</td><td><code>v0.9.0+</code></td><td>Нечёткий автокомплит <code>@path</code> / локальный shell в <code>Phase::Idle</code> (<code>Esc</code> отменяет)</td></tr>
           <tr><td><code>Ctrl+G</code> (<code>Ctrl+П</code>) / <code>Ctrl+Y</code> (<code>Ctrl+Н</code>)</td><td>Глобально</td><td>Синхронный <code>$EDITOR</code> (<code>key_env</code> очищены) / копирование <code>OSC 52</code></td></tr>
           <tr><td><code>Ctrl+T</code> (<code>Ctrl+Е</code>), <code>Tab</code> / <code>Shift+Tab</code></td><td><code>N &gt; 1</code> (<code>v2.0.0</code>)</td><td>Оверлей роя (Roster / Feed / Board) и цикл пиров (плюс <code>Alt+1..9</code>)</td></tr>
           <tr><td><code>F2</code> / <code>Ctrl+Z</code> / <code>Ctrl+C</code>×2</td><td>Глобально</td><td>Переключить мышь (не <code>Ctrl+M</code>!) / suspend <code>SIGTSTP</code> / выход</td></tr>
@@ -504,6 +505,14 @@
       <div class="roadmap-row">
         <div class="ver">v0.8.0</div>
         <div><code>AllowRule</code> (только <code>~/.config/kalita/</code>), <code>ro</code>-метка, инспектор изменённых файлов и diff (<code>Alt+D</code>/<code>F3</code>), диффы <code>transcript.json</code> и постраничный <code>work/out/</code> (<code>Ctrl+O</code>), палитра <code>Ctrl+P</code>, <code>SwitchSession</code>, <code>Input::Edit</code> и <code>$EDITOR</code> handoff, <code>UpdateLimits</code>, маркеры <code>[memory]</code>.</div>
+      </div>
+      <div class="roadmap-row">
+        <div class="ver">v0.9.0</div>
+        <div>Первичная настройка конфига в TUI (<code>NotFound</code>) и <code>/config</code> (<code>0700</code>/<code>0600</code>, только <code>key_env</code>), CLI <code>-c</code>/<code>--continue</code>, <code>/new</code> (<code>/clear</code>), <code>/resume</code>, <code>/rename</code>, <code>/fork</code>, <code>/model</code> (внутри формата), <code>/mode</code>, <code>/cost</code>/<code>/context</code>, <code>/rewind</code>, <code>/unload</code>, <code>/help</code>, <code>/quit</code>, автокомплит <code>@path</code>, локальный <code>! &lt;cmd&gt;</code>, статичные сигналы <code>bell</code>/<code>OSC 9</code>, доверенные <code>AGENTS.md</code> и ленивые <code>SKILL.md</code> (<code>/skill</code>).</div>
+      </div>
+      <div class="roadmap-row">
+        <div class="ver">v0.10.0</div>
+        <div>Потоковое хост-маскирование секретов в <code>CommandOutput</code>, <code>LocalCommandOutput</code>, <code>DiffLoaded</code>, <code>OutputFileLoaded</code>, <code>TranscriptDiff</code>, <code>OSC 52</code>, памяти и журнале, плюс бенчмарки экономики токенов.</div>
       </div>
       <div class="roadmap-row">
         <div class="ver">v1.0.0</div>
@@ -816,7 +825,7 @@
     `;
 
     caption.innerHTML = `
-      <div><strong>Безопасность diff:</strong> хост-<code>git</code> без хуков и <code>textconv</code>, покомпонентный <code>openat(O_DIRECTORY|O_NOFOLLOW)</code> для untracked и маскирование секретов.</div>
+      <div><strong>Безопасность diff:</strong> хост-<code>git</code> без хуков и <code>textconv</code>, покомпонентный <code>openat(O_DIRECTORY|O_NOFOLLOW)</code> для untracked и маскирование секретов (<code>v0.10.0+</code>).</div>
       <div>Вне git-репо сегмент <code>Δ</code> и <code>branch</code> скрываются</div>
     `;
 
@@ -861,7 +870,7 @@
          </div>`
       : `<div class="t-card">
            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-             <span><span class="t-cyan t-bold">work/out/0014_cargo-test.txt</span> <span class="t-dim">· offset 0..4096 / 38.4 KB · O_NOFOLLOW · redacted</span></span>
+             <span><span class="t-cyan t-bold">work/out/0014_cargo-test.txt</span> <span class="t-dim">· offset 0..4096 / 38.4 KB · O_NOFOLLOW · redacted (v0.10.0+)</span></span>
              <span class="t-dim">[PgDn: следующая страница] [Ctrl+Y: OSC 52]</span>
            </div>
            <div class="t-hr"></div>
