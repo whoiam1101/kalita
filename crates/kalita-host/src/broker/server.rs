@@ -36,6 +36,7 @@ use std::{
 use tokio::{
     net::{UnixListener, UnixStream},
     runtime::Builder as RuntimeBuilder,
+    task::spawn_blocking,
     time::timeout,
 };
 
@@ -48,6 +49,7 @@ pub const DEFAULT_MAX_WRITES_PER_SESSION: usize = 128;
 const MAX_CONCURRENT_CONNECTIONS: usize = 64;
 const READ_CHUNK_BYTES: usize = 4096;
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(20);
+const SHUTDOWN_GRACE_PERIOD: Duration = Duration::from_millis(200);
 
 /// Configuration for [`BrokerServer`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,6 +268,7 @@ impl BrokerServer {
             .name("kalita-broker".to_owned())
             .spawn(move || {
                 runtime.block_on(run_broker_loop(std_listener, shutdown_rx, shared));
+                runtime.shutdown_timeout(SHUTDOWN_GRACE_PERIOD);
             })
             .map_err(BrokerError::ThreadSpawn)?;
 
@@ -379,7 +382,7 @@ async fn run_broker_loop(
             shared: Arc::clone(&shared),
         };
         tokio::spawn(async move {
-            handle_connection(stream, call_token, &guard.shared).await;
+            handle_connection(stream, call_token, Arc::clone(&guard.shared)).await;
             drop(guard);
         });
     }
@@ -406,10 +409,12 @@ async fn wait_for_shutdown(stream: &UnixStream) {
     let _ = stream.readable().await;
 }
 
-async fn handle_connection(stream: UnixStream, call_token: u64, shared: &SharedServer) {
+async fn handle_connection(stream: UnixStream, call_token: u64, shared: Arc<SharedServer>) {
     let io_timeout = shared.config.io_timeout;
     let response = match timeout(io_timeout, read_request_line(&stream)).await {
-        Ok(Ok(line)) => shared.dispatch_request(call_token, &line),
+        Ok(Ok(line)) => spawn_blocking(move || shared.dispatch_request(call_token, &line))
+            .await
+            .unwrap_or_else(|_| BrokerResponse::Err(BrokerRpcError::internal("handler panicked"))),
         Ok(Err(ReadLineError::TooLarge)) => BrokerResponse::Err(BrokerRpcError::limit_exceeded(
             format!("broker request exceeds maximum size of {MAX_BROKER_MESSAGE_BYTES} bytes"),
         )),
