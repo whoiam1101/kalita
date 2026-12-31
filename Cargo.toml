@@ -18,6 +18,8 @@ hyper = { version = "1", features = ["client", "http1", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "http2", "native-tokio", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client", "client-legacy", "http1", "http2", "tokio"] }
 process-wrap = { version = "11", default-features = false, features = ["std", "process-session"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 rustix = { version = "1", features = ["event", "fs", "pipe", "process"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
@@ -25,11 +27,15 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read from the journal is exactly the number that was written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
+signal-hook = { version = "0.3", default-features = false }
 tempfile = "3"
 tokio = { version = "1", default-features = false, features = ["net", "rt", "rt-multi-thread", "time"] }
 toml = "1"
 tower-service = "0.3"
+unicode-segmentation = "1"
+unicode-width = "0.2"
 url = "2"
+vt100 = "0.16"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

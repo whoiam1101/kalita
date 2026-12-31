@@ -89,6 +89,8 @@ fn project_config_rejects_every_forged_or_privileged_key() {
         "unload = \"off\"\n",
         "cache_ttl_s = 10\n",
         "[limits]\nunknown_cap = 10\n",
+        "[tui]\nosc52 = false\n",
+        "[tui]\nmouse_capture = false\nmax_prose_width = 80\n",
     ];
     for case in forged_cases {
         assert!(

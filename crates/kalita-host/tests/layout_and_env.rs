@@ -358,3 +358,90 @@ fn runner_env_and_relative_root_helper() -> io::Result<()> {
     assert_eq!(lines[3], "unset");
     Ok(())
 }
+
+#[test]
+fn open_out_read_allows_regular_file_and_rejects_traversal_symlinks_fifo_and_dirs() -> io::Result<()>
+{
+    use std::io::Write;
+
+    let dir = tempdir()?;
+    let layout = SessionLayout::prepare(dir.path(), "out_read_test")?;
+
+    // Normal regular file under `out/<single-component>`.
+    let mut created = layout.create_out_file("out/0001-echo.txt")?;
+    created.write_all(b"hello output\n")?;
+    drop(created);
+
+    let mut opened = layout.open_out_read("out/0001-echo.txt")?;
+    let mut buf = String::new();
+    opened.read_to_string(&mut buf)?;
+    assert_eq!(buf, "hello output\n");
+
+    // Reject missing `out/` prefix, traversal, leading `/`, extra `/`, dotfile, and NUL.
+    for bad in [
+        "0001-echo.txt",
+        "out/",
+        "out/.",
+        "out/..",
+        "out/../transcript.json",
+        "out/sub/file.txt",
+        "out/out/0001-echo.txt",
+        "/out/0001-echo.txt",
+        "out/.hidden",
+        "out/bad\0name",
+    ] {
+        let err = layout
+            .open_out_read(bad)
+            .expect_err("invalid out_rel must be rejected");
+        assert_eq!(
+            err.kind(),
+            io::ErrorKind::InvalidInput,
+            "expected InvalidInput for {bad:?}, got {err:?}"
+        );
+    }
+
+    // Refuse symlink inside `work/out/`.
+    let outside = dir.path().join("secret.txt");
+    fs::write(&outside, b"secret")?;
+    symlink(&outside, layout.out_dir().join("link.txt"))?;
+    let sym_err = layout
+        .open_out_read("out/link.txt")
+        .expect_err("symlink target must be refused");
+    assert_eq!(sym_err.kind(), io::ErrorKind::InvalidInput);
+
+    // Refuse directory inside `work/out/`.
+    fs::create_dir(layout.out_dir().join("subdir"))?;
+    let dir_err = layout
+        .open_out_read("out/subdir")
+        .expect_err("directory must be refused");
+    assert_eq!(dir_err.kind(), io::ErrorKind::InvalidInput);
+
+    // Refuse FIFO inside `work/out/` (created via portable `mkfifo`, never blocks).
+    let fifo_path = layout.out_dir().join("pipe.fifo");
+    let status = Command::new("mkfifo").arg(&fifo_path).status()?;
+    assert!(status.success(), "mkfifo failed");
+    let fifo_err = layout
+        .open_out_read("out/pipe.fifo")
+        .expect_err("FIFO must be refused");
+    assert_eq!(fifo_err.kind(), io::ErrorKind::InvalidInput);
+
+    // Missing file returns NotFound.
+    let missing_err = layout
+        .open_out_read("out/does-not-exist.txt")
+        .expect_err("missing output file must fail");
+    assert_eq!(missing_err.kind(), io::ErrorKind::NotFound);
+
+    // Replacing intermediate `work/out` with a symlink is refused with InvalidInput.
+    let sym_dir = tempdir()?;
+    let sym_layout = SessionLayout::prepare(sym_dir.path(), "out_symlink_dir")?;
+    let external_out = sym_dir.path().join("external_out");
+    fs::create_dir(&external_out)?;
+    fs::write(external_out.join("0001.txt"), b"leaked")?;
+    fs::remove_dir(sym_layout.out_dir())?;
+    symlink(&external_out, sym_layout.out_dir())?;
+    let dir_sym_err = sym_layout
+        .open_out_read("out/0001.txt")
+        .expect_err("symlinked work/out directory must be refused");
+    assert_eq!(dir_sym_err.kind(), io::ErrorKind::InvalidInput);
+    Ok(())
+}

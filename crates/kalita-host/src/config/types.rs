@@ -182,6 +182,31 @@ impl Default for LimitsConfig {
     }
 }
 
+/// User-owned terminal UI preferences under `[tui]` in user config.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TuiConfig {
+    #[serde(default = "default_true")]
+    pub mouse_capture: bool,
+    #[serde(default = "default_true")]
+    pub osc52: bool,
+    #[serde(default)]
+    pub subtle_tint: bool,
+    #[serde(default = "default_max_prose_width")]
+    pub max_prose_width: u16,
+}
+
+impl Default for TuiConfig {
+    fn default() -> Self {
+        Self {
+            mouse_capture: default_true(),
+            osc52: default_true(),
+            subtle_tint: false,
+            max_prose_width: default_max_prose_width(),
+        }
+    }
+}
+
 /// Operator configuration loaded from `$XDG_CONFIG_HOME/kalita/config.toml`
 /// (or `$HOME/.config/kalita/config.toml`).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -197,6 +222,8 @@ pub struct UserConfig {
     pub approval: ApprovalRules,
     #[serde(default)]
     pub limits: LimitsConfig,
+    #[serde(default)]
+    pub tui: TuiConfig,
 }
 
 /// Optional limit tightening declared in `<project>/.kalita/config.toml`.
@@ -372,6 +399,14 @@ const fn default_max_timeout_s() -> u64 {
 
 const fn default_cache_ttl_s() -> u64 {
     DEFAULT_CACHE_TTL_SECS
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_max_prose_width() -> u16 {
+    100
 }
 
 fn deserialize_unload_mode<'de, D: Deserializer<'de>>(de: D) -> Result<UnloadMode, D::Error> {

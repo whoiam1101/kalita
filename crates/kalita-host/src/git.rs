@@ -99,6 +99,37 @@ impl From<io::Error> for GitError {
     }
 }
 
+/// Return the current git branch name (including an unborn symbolic `HEAD`),
+/// or the 7-character short commit SHA on a detached `HEAD`, or `Ok(None)`
+/// when `project_root` is outside a git work tree or `HEAD` is unresolvable.
+pub fn git_current_branch(
+    project_root: &Path,
+    key_env: &[String],
+) -> Result<Option<String>, GitError> {
+    let git = GitExec::new(project_root, key_env);
+    if !git.is_inside_work_tree()? {
+        return Ok(None);
+    }
+    let sym = git.run(&[], &["symbolic-ref", "--short", "-q", "HEAD"])?;
+    if sym.status.success() {
+        let branch = String::from_utf8_lossy(sym.stdout.trim_ascii()).into_owned();
+        if !branch.is_empty() {
+            return Ok(Some(branch));
+        }
+    }
+    let rev = git.run(
+        &[],
+        &["rev-parse", "--short=7", "--verify", "--quiet", "HEAD"],
+    )?;
+    if rev.status.success() {
+        let sha = String::from_utf8_lossy(rev.stdout.trim_ascii()).into_owned();
+        if !sha.is_empty() {
+            return Ok(Some(sha));
+        }
+    }
+    Ok(None)
+}
+
 /// Return the current `HEAD` commit (with repo-relative changed files excluding
 /// `.kalita/`), or `Ok(None)` when `project_root` is not inside a git work tree
 /// or `HEAD` is unborn.

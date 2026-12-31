@@ -17,6 +17,11 @@ allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
 multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
+skip = [
+  # Compile-time proc-macro only: ratatui-core (strum_macros) and crossterm
+  # (derive_more-impl) still pull syn 2 while serde/thiserror/icu use syn 3.
+  { crate = "syn@2", reason = "ratatui-core/crossterm proc-macros still require syn 2 alongside syn 3" },
+]
 
 [sources]
 unknown-registry = "deny"

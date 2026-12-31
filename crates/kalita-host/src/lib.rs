@@ -40,14 +40,14 @@ pub use clean::{CleanError, CleanOptions, CleanReport, MAX_CLEAN_DEPTH, clean_pr
 pub use config::{
     ApprovalMode, ApprovalRules, ConfigError, EndpointConfig, EndpointLocality, FormatKind,
     LimitsConfig, MAX_CONFIG_BYTES, PriceConfig, ProjectConfig, ProjectLimitsConfig,
-    ResolvedConfig, UserConfig, classify_endpoint_url, load_project_config, load_user_config,
-    parse_project_config, parse_user_config, project_config_path, resolve_config, user_config_path,
-    user_config_path_from,
+    ResolvedConfig, TuiConfig, UserConfig, classify_endpoint_url, load_project_config,
+    load_user_config, parse_project_config, parse_user_config, project_config_path, resolve_config,
+    user_config_path, user_config_path_from,
 };
 pub use env::scrub_key_env;
 pub use git::{
     DEFAULT_GIT_MAX_OUTPUT_BYTES, DEFAULT_GIT_TIMEOUT, GitCommit, GitError, git_changed_files,
-    git_commits_since, git_head_commit,
+    git_commits_since, git_current_branch, git_head_commit,
 };
 pub use host::{
     DEFAULT_CACHE_MISS_THRESHOLD, DEFAULT_MAX_INLINE_OUTPUT_BYTES, Host, HostConfig,

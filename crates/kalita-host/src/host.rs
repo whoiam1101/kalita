@@ -20,16 +20,15 @@ use crate::{
     journal::Journal, layout::SessionLayout, transcript::TranscriptMirror, unload::UnloadTracker,
 };
 use kalita_core::{
-    Core, Finish, Input, Json, Millis, Phase, Plan, Record, Session, State, Stop, Ticket, Wire,
+    Core, Finish, Input, Json, Millis, Phase, Plan, Record, State, Stop, Ticket, Wire,
     ports::{Event, Executor, Model},
 };
-use open::open_session;
 use policy::should_mirror_records;
 use std::{
     collections::HashMap,
     sync::{Arc, mpsc},
 };
-use types::{Clock, system_millis};
+use types::Clock;
 use workers::{HostCommand, LoopMsg, WorkerHandle};
 
 #[derive(Default)]
@@ -61,44 +60,6 @@ pub struct Host<W: Wire, M: Model + 'static, E: Executor + 'static> {
 }
 
 impl<W: Wire, M: Model + 'static, E: Executor + 'static> Host<W, M, E> {
-    /// Open a new or existing session under `layout`.
-    ///
-    /// Acquires `session.lock`, replays and validates `journal.jsonl`, recovers
-    /// any interrupted crash state, validates session identity on reopen,
-    /// records a moved project root or model change via `Record::Open`, and
-    /// mirrors `work/transcript.json`.
-    pub fn open(
-        layout: SessionLayout,
-        session: Session,
-        wire: W,
-        model: Arc<M>,
-        executor: Arc<E>,
-        config: HostConfig,
-        mut on_event: impl FnMut(Event),
-    ) -> Result<Self, HostError> {
-        let clock: Clock = Arc::new(system_millis);
-        let opened = open_session(&layout, session, wire, &config, &mut on_event)?;
-        let (tx, rx) = mpsc::channel();
-        Ok(Self {
-            layout,
-            journal: opened.journal,
-            transcript: opened.transcript,
-            core: opened.core,
-            tracker: opened.tracker,
-            model,
-            executor,
-            config,
-            clock,
-            tx,
-            rx,
-            workers: HashMap::new(),
-            last_ask_at: opened.last_ask_at,
-            mirror_synced: opened.mirror_synced,
-            overflow_retried: false,
-            poisoned: false,
-        })
-    }
-
     /// Replace the wall-clock source (for deterministic testing of meters and cache TTL).
     #[must_use]
     pub fn with_clock(mut self, clock: impl Fn() -> Millis + Send + Sync + 'static) -> Self {

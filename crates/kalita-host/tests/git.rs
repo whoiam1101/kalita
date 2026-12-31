@@ -2,11 +2,13 @@
  * Integration tests for `kalita_host::git`: hostile repository hardening
  * (hooks, `core.fsmonitor`, `diff.external`, `diff.*.textconv`,
  * `filter.*.clean/smudge/process`, `merge.*.driver`, `.gitattributes`, and
- * `key_env` scrubbing), unborn `HEAD`, non-git directories, `git_head_commit`,
- * `git_commits_since`, `git_changed_files` (excluding `.kalita/`), renames,
- * invalid revisions, and unsafe config key rejection.
+ * `key_env` scrubbing), unborn `HEAD`, non-git directories, `git_current_branch`,
+ * `git_head_commit`, `git_commits_since`, `git_changed_files` (excluding `.kalita/`),
+ * renames, invalid revisions, and unsafe config key rejection.
  */
-use kalita_host::{GitCommit, GitError, git_changed_files, git_commits_since, git_head_commit};
+use kalita_host::{
+    GitCommit, GitError, git_changed_files, git_commits_since, git_current_branch, git_head_commit,
+};
 use std::{
     env,
     error::Error,
@@ -292,6 +294,9 @@ fn hostile_repo_executes_zero_hooks_drivers_or_fsmonitor_and_scrubs_key_env() ->
     let changed = git_changed_files(&root, &key_env, 10)?;
     assert_eq!(changed, vec!["code.rs".to_owned()]);
 
+    let branch = git_current_branch(&root, &key_env)?;
+    assert!(branch.is_some());
+
     assert!(
         !sentinel.exists(),
         "hostile git hook/driver/fsmonitor executed! sentinel contents: {:?}",
@@ -318,6 +323,39 @@ fn unsafe_driver_subsection_containing_equals_fails_closed() -> TestResult {
 
     let err = git_changed_files(root, &[], 10).expect_err("expected UnsafeConfig");
     assert!(matches!(err, GitError::UnsafeConfig { .. }));
+    Ok(())
+}
+
+#[test]
+fn git_current_branch_handles_normal_branch_detached_head_unborn_and_non_git() -> TestResult {
+    let non_git = tempdir()?;
+    assert_eq!(git_current_branch(non_git.path(), &[])?, None);
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    init_repo(root)?;
+    // Unborn symbolic HEAD still resolves to the initial branch name.
+    let unborn_branch = git_current_branch(root, &[])?;
+    assert!(
+        unborn_branch.as_deref().is_some_and(|b| !b.is_empty()),
+        "expected unborn symbolic HEAD to return branch name, got {unborn_branch:?}"
+    );
+
+    fs::write(root.join("file.txt"), b"hello\n")?;
+    run_raw_git(root, &["add", "file.txt"])?;
+    run_raw_git(root, &["commit", "-q", "-m", "init"])?;
+
+    run_raw_git(root, &["checkout", "-q", "-b", "feat/tui-foundation"])?;
+    assert_eq!(
+        git_current_branch(root, &[])?,
+        Some("feat/tui-foundation".to_owned())
+    );
+
+    let head = git_head_commit(root, &[])?.expect("head commit");
+    run_raw_git(root, &["checkout", "-q", "--detach", "HEAD"])?;
+    let detached = git_current_branch(root, &[])?.expect("short sha on detached HEAD");
+    assert!(head.sha.starts_with(&detached));
+    assert!(detached.len() >= 7);
     Ok(())
 }
 

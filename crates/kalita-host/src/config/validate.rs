@@ -5,7 +5,7 @@
  */
 use super::types::{
     ApprovalRules, ConfigError, EndpointConfig, EndpointLocality, LimitsConfig, PriceConfig,
-    ProjectConfig, UserConfig,
+    ProjectConfig, TuiConfig, UserConfig,
 };
 use std::{cell::Cell, collections::HashSet};
 use url::{Host, Url};
@@ -35,6 +35,7 @@ pub fn classify_endpoint_url(base_url: &str) -> Result<EndpointLocality, ConfigE
 pub(crate) fn validate_user_config(user: &UserConfig) -> Result<(), ConfigError> {
     validate_limits(&user.limits)?;
     validate_approval_rules(&user.approval)?;
+    validate_tui(user.tui)?;
 
     for (name, endpoint) in &user.endpoint {
         if !is_valid_endpoint_name(name) {
@@ -307,6 +308,13 @@ fn classify_host(host: &Host<&str>) -> EndpointLocality {
     } else {
         EndpointLocality::Remote
     }
+}
+
+fn validate_tui(tui: TuiConfig) -> Result<(), ConfigError> {
+    if tui.max_prose_width < 20 {
+        return Err(invalid("tui.max_prose_width", "must be at least 20"));
+    }
+    Ok(())
 }
 
 fn validate_limits(limits: &LimitsConfig) -> Result<(), ConfigError> {

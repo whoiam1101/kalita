@@ -194,10 +194,62 @@ impl SessionLayout {
         retry_on_intr(|| fchmod(fd.as_fd(), mode_0600)).map_err(io::Error::from)?;
         Ok(File::from(fd))
     }
+
+    /// Open an existing command output file inside `work/out/` for read-only access.
+    ///
+    /// Strictly accepts `out/<single-file-component>` (rejecting traversal, leading
+    /// `/`, extra `/`, NUL bytes, symlinks along every session component, directories,
+    /// FIFOs, sockets, and devices) and verifies the opened target is a regular file.
+    pub fn open_out_read(&self, out_rel: &str) -> io::Result<File> {
+        let Some(name) = out_rel.strip_prefix("out/") else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "output path must start with 'out/'",
+            ));
+        };
+        let file_name = validate_out_component(name)?;
+
+        let root_fd = open_project_root(&self.project_root)?;
+        let kalita_fd = open_child_dir_nofollow(root_fd.as_fd(), ".kalita")?;
+        let sessions_dir_fd = open_child_dir_nofollow(kalita_fd.as_fd(), "sessions")?;
+        let leaf_fd = open_child_dir_nofollow(sessions_dir_fd.as_fd(), &self.session_id)?;
+        let work_fd = open_child_dir_nofollow(leaf_fd.as_fd(), "work")?;
+        let out_fd = open_child_dir_nofollow(work_fd.as_fd(), "out")?;
+
+        let fd = retry_on_intr(|| {
+            openat(
+                out_fd.as_fd(),
+                file_name,
+                // O_NONBLOCK prevents blocking on FIFOs/devices before `fstat` verifies S_ISREG.
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+        })
+        .map_err(|err| match err {
+            Errno::LOOP => io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("refusing to follow symlink at 'out/{file_name}'"),
+            ),
+            other => other.into(),
+        })?;
+
+        let stat = fstat(fd.as_fd()).map_err(io::Error::from)?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("'out/{file_name}' is not a regular file"),
+            ));
+        }
+        Ok(File::from(fd))
+    }
 }
 
 fn validate_out_file_name(rel_path: &str) -> io::Result<&str> {
     let name = rel_path.strip_prefix("out/").unwrap_or(rel_path);
+    validate_out_component(name)
+}
+
+fn validate_out_component(name: &str) -> io::Result<&str> {
     if name.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -387,14 +439,7 @@ pub(crate) fn open_project_root(project_root: &Path) -> io::Result<OwnedFd> {
     .map_err(io::Error::from)
 }
 
-pub(crate) fn ensure_child_dir_0700(parent: BorrowedFd<'_>, name: &str) -> io::Result<OwnedFd> {
-    let mode_0700 = Mode::from_raw_mode(0o700);
-    let created = match retry_on_intr(|| mkdirat(parent, name, mode_0700)) {
-        Ok(()) => true,
-        Err(Errno::EXIST) => false,
-        Err(err) => return Err(err.into()),
-    };
-
+pub(crate) fn open_child_dir_nofollow(parent: BorrowedFd<'_>, name: &str) -> io::Result<OwnedFd> {
     let fd = retry_on_intr(|| {
         openat(
             parent,
@@ -408,19 +453,14 @@ pub(crate) fn ensure_child_dir_0700(parent: BorrowedFd<'_>, name: &str) -> io::R
             io::ErrorKind::InvalidInput,
             format!("refusing to follow symlink at session component '{name}'"),
         ),
-        Errno::NOTDIR => {
-            if is_symlink_at(parent, name) {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("refusing to follow symlink at session component '{name}'"),
-                )
-            } else {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("session component '{name}' is not a directory"),
-                )
-            }
-        }
+        Errno::NOTDIR if is_symlink_at(parent, name) => io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("refusing to follow symlink at session component '{name}'"),
+        ),
+        Errno::NOTDIR => io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("session component '{name}' is not a directory"),
+        ),
         other => other.into(),
     })?;
 
@@ -431,6 +471,18 @@ pub(crate) fn ensure_child_dir_0700(parent: BorrowedFd<'_>, name: &str) -> io::R
             format!("session component '{name}' is not a directory"),
         ));
     }
+    Ok(fd)
+}
+
+pub(crate) fn ensure_child_dir_0700(parent: BorrowedFd<'_>, name: &str) -> io::Result<OwnedFd> {
+    let mode_0700 = Mode::from_raw_mode(0o700);
+    let created = match retry_on_intr(|| mkdirat(parent, name, mode_0700)) {
+        Ok(()) => true,
+        Err(Errno::EXIST) => false,
+        Err(err) => return Err(err.into()),
+    };
+
+    let fd = open_child_dir_nofollow(parent, name)?;
 
     // Explicitly apply 0700 on the opened FD so permissions hold regardless of process umask.
     retry_on_intr(|| fchmod(fd.as_fd(), mode_0700)).map_err(io::Error::from)?;

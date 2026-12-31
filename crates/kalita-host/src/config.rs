@@ -14,7 +14,7 @@ pub use load::{
 };
 pub use types::{
     ApprovalMode, ApprovalRules, ConfigError, EndpointConfig, EndpointLocality, FormatKind,
-    LimitsConfig, PriceConfig, ProjectConfig, ProjectLimitsConfig, UserConfig,
+    LimitsConfig, PriceConfig, ProjectConfig, ProjectLimitsConfig, TuiConfig, UserConfig,
 };
 pub use validate::classify_endpoint_url;
 
@@ -35,6 +35,7 @@ pub struct ResolvedConfig {
     limits: Limits,
     default_timeout: Duration,
     max_timeout: Duration,
+    tui: TuiConfig,
     all_key_envs: Vec<String>,
 }
 
@@ -77,6 +78,11 @@ impl ResolvedConfig {
     #[must_use]
     pub fn max_timeout(&self) -> Duration {
         self.max_timeout
+    }
+
+    #[must_use]
+    pub fn tui(&self) -> TuiConfig {
+        self.tui
     }
 
     /// All unique non-empty `key_env` names declared across every endpoint in the
@@ -174,6 +180,7 @@ pub fn resolve_config(
         limits,
         default_timeout,
         max_timeout,
+        tui: user.tui,
         all_key_envs,
     })
 }

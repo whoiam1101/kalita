@@ -4,8 +4,8 @@
  * header values, user config defaults, and path-annotated config load errors.
  */
 use kalita_host::{
-    ApprovalMode, ConfigError, DEFAULT_CACHE_TTL_SECS, EndpointConfig, FormatKind, UnloadMode,
-    classify_endpoint_url, load_project_config, load_user_config, parse_user_config,
+    ApprovalMode, ConfigError, DEFAULT_CACHE_TTL_SECS, EndpointConfig, FormatKind, TuiConfig,
+    UnloadMode, classify_endpoint_url, load_project_config, load_user_config, parse_user_config,
     resolve_config,
 };
 use std::{collections::BTreeMap, fs, io};
@@ -289,4 +289,50 @@ fn config_loaders_report_missing_file_non_dir_parent_and_parse_paths() -> io::Re
         Err(ConfigError::Parse { path: Some(ref p), .. }) if p == &broken_proj
     ));
     Ok(())
+}
+
+#[test]
+fn tui_config_defaults_resolution_validation_and_unknown_field_rejection() {
+    let empty = parse_user_config("").expect("empty user config");
+    assert_eq!(
+        empty.tui,
+        TuiConfig {
+            mouse_capture: true,
+            osc52: true,
+            subtle_tint: false,
+            max_prose_width: 100,
+        }
+    );
+
+    let custom_doc = format!(
+        "default_endpoint = \"ep\"\n{BASE_EP}\n[tui]\nmouse_capture = false\nosc52 = false\nsubtle_tint = true\nmax_prose_width = 20\n"
+    );
+    let custom = parse_user_config(&custom_doc).expect("valid custom [tui]");
+    let resolved = resolve_config(&custom, None, None).expect("resolve custom [tui]");
+    assert_eq!(
+        resolved.tui(),
+        TuiConfig {
+            mouse_capture: false,
+            osc52: false,
+            subtle_tint: true,
+            max_prose_width: 20,
+        }
+    );
+
+    for bad_width in [0u16, 1, 19] {
+        let doc = format!("{BASE_EP}\n[tui]\nmax_prose_width = {bad_width}\n");
+        assert!(
+            matches!(
+                parse_user_config(&doc),
+                Err(ConfigError::Invalid { ref field, .. }) if field == "tui.max_prose_width"
+            ),
+            "expected max_prose_width={bad_width} to be rejected"
+        );
+    }
+
+    let unknown = format!("{BASE_EP}\n[tui]\neditor = \"vim\"\n");
+    assert!(matches!(
+        parse_user_config(&unknown),
+        Err(ConfigError::Parse { .. })
+    ));
 }
