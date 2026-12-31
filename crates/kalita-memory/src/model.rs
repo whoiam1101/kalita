@@ -126,8 +126,7 @@ impl Graph {
     pub fn outgoing_edges(&self, id: &str) -> Vec<&Edge> {
         self.outgoing
             .get(id)
-            .map(|indices| indices.iter().map(|&idx| &self.edges[idx]).collect())
-            .unwrap_or_default()
+            .map_or_default(|indices| indices.iter().map(|&idx| &self.edges[idx]).collect())
     }
 
     /// Incoming edges targeting `id`.
@@ -135,8 +134,7 @@ impl Graph {
     pub fn incoming_edges(&self, id: &str) -> Vec<&Edge> {
         self.incoming
             .get(id)
-            .map(|indices| indices.iter().map(|&idx| &self.edges[idx]).collect())
-            .unwrap_or_default()
+            .map_or_default(|indices| indices.iter().map(|&idx| &self.edges[idx]).collect())
     }
 
     /// Total degree (outgoing + incoming edges) of `id`.

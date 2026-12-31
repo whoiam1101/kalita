@@ -158,7 +158,7 @@ pub(crate) fn open_regular_ro(
     parent: BorrowedFd<'_>,
     name: &str,
     label: &str,
-) -> Result<Option<(OwnedFd, u32)>, MemoryError> {
+) -> Result<Option<(OwnedFd, Mode)>, MemoryError> {
     let fd = match retry_on_intr(|| {
         openat(
             parent,
@@ -185,7 +185,10 @@ pub(crate) fn open_regular_ro(
             "'{label}' is not a regular file"
         )));
     }
-    Ok(Some((fd, stat.st_mode & 0o777)))
+    Ok(Some((
+        fd,
+        Mode::from_raw_mode(stat.st_mode) & Mode::from_raw_mode(0o777),
+    )))
 }
 
 /// Open or create a regular file read-write with `O_NOFOLLOW` and `0600` permissions.

@@ -58,3 +58,7 @@ summary = "Offload blocking broker dispatch to spawn_blocking and bound runtime 
 [[fix]]
 scope = "cli"
 summary = "Redact episodes pre-truncation, avoid UTF-8 slice panics, and install shim post-lock"
+
+[[fix]]
+scope = "memory"
+summary = "Use rustix Mode for macOS stat.st_mode portability and map_or_default for Rust 1.100"

@@ -25,7 +25,10 @@ use fs_ops::{
 };
 use jsonl::read_jsonl_events;
 use lock::{MAX_LOCK_ATTEMPTS, MemoryLock, is_unlocked_dir_stable};
-use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
+use rustix::{
+    fd::{AsFd, BorrowedFd, OwnedFd},
+    fs::Mode,
+};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -175,7 +178,7 @@ impl MemoryStore {
                     open_child_dir_ro(kalita_fd.as_fd(), CACHE_DIR, ".kalita/cache")?
                 && let Some((idx_fd, perms)) =
                     open_regular_ro(cache_fd.as_fd(), INDEX_FILE, ".kalita/cache/memory.idx")?
-                && perms == 0o600
+                && perms == Mode::from_raw_mode(0o600)
                 && let Some(cached) = try_read_valid_index(idx_fd, &folded.manifest_sha256)
             {
                 return Ok((folded.graph, cached));
