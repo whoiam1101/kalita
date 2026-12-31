@@ -4,7 +4,7 @@
  * and synthetic panic restoration.
  */
 use super::child::{default_meta, exit_code_from_tui, sample_session, user_rec};
-use kalita_core::Record;
+use kalita_core::{Call, Finish, Json, Record, Reply, Usage, ports::Event as CoreEvent};
 use kalita_tui::{PanicHookGuard, TtySession, TuiExit, TuiOptions, UiAction, UiEvent, run_tui};
 use rustix::{
     fd::AsFd,
@@ -16,8 +16,13 @@ use std::{
     io::{self, Write},
     panic::{self, AssertUnwindSafe},
     process::{self, Command, Stdio},
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
+    time::Duration,
 };
 
 pub(super) fn run_normal_exit() -> i32 {
@@ -171,11 +176,80 @@ pub(super) fn run_sigterm() -> i32 {
             user_rec("SIGTERM_READY_OK", 10),
         ],
     });
+    let streaming = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+
+    let stream_prod = Arc::clone(&streaming);
+    let stop_prod = Arc::clone(&stop);
+    let prod_tx = ui_tx.clone();
+    let producer = thread::spawn(move || {
+        while !stream_prod.load(Ordering::Acquire) {
+            if stop_prod.load(Ordering::Acquire) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        let reply = Record::Reply(Reply {
+            items: vec![Json::String("streaming".to_owned())],
+            text: "streaming".to_owned(),
+            calls: vec![Call {
+                id: "c_sigterm".to_owned(),
+                command: Ok("stream_loop".to_owned()),
+                timeout_s: None,
+                label: Some("stream_loop".to_owned()),
+            }],
+            finish: Finish::Complete,
+            usage: Usage::default(),
+        });
+        if prod_tx
+            .send(UiEvent::Core(CoreEvent::Saved(vec![
+                Record::Ask {
+                    ticket: 0,
+                    meter: None,
+                },
+                reply,
+                Record::Begin {
+                    ticket: 1,
+                    out: "out/sigterm.txt".to_owned(),
+                },
+            ])))
+            .is_err()
+        {
+            return;
+        }
+        let mut idx = 0u64;
+        while !stop_prod.load(Ordering::Acquire) {
+            let chunk = format!("STREAM_ACTIVE_{idx:04}\n");
+            if prod_tx
+                .send(UiEvent::CommandOutput {
+                    ticket: 1,
+                    chunk,
+                    truncated_bytes: 0,
+                })
+                .is_err()
+            {
+                return;
+            }
+            idx += 1;
+            thread::sleep(Duration::from_millis(2));
+        }
+    });
+
+    let stream_act = Arc::clone(&streaming);
+    let stop_act = Arc::clone(&stop);
     let act_thread = thread::spawn(move || {
         let _keep = ui_tx;
-        while act_rx.recv().is_ok() {}
+        while let Ok(action) = act_rx.recv() {
+            if matches!(action, UiAction::SubmitText { ref text } if text.trim() == "stream") {
+                stream_act.store(true, Ordering::Release);
+            }
+        }
+        stop_act.store(true, Ordering::Release);
     });
+
     let res = run_tui(TuiOptions::default(), ui_rx, act_tx);
+    stop.store(true, Ordering::Release);
+    let _ = producer.join();
     let _ = act_thread.join();
     exit_code_from_tui(&res)
 }

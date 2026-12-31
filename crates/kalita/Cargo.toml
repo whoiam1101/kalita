@@ -1,6 +1,6 @@
 [package]
 name = "kalita"
-description = "Headless CLI and session host binary for Kalita"
+description = "Interactive TUI and headless CLI session host binary for Kalita"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

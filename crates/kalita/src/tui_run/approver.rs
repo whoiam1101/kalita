@@ -34,13 +34,13 @@ struct PendingApproval {
 
 #[derive(Debug, Default)]
 struct ApproverState {
+    ui_tx: Option<mpsc::Sender<UiEvent>>,
     pending: Option<PendingApproval>,
     shutdown: bool,
 }
 
 /// Interactive `manual` approval bridge connecting `ManualGate` to `kalita-tui`.
 pub struct TuiApprover {
-    ui_tx: mpsc::Sender<UiEvent>,
     active_ticket: Arc<AtomicU64>,
     next_id: AtomicU64,
     state: Mutex<ApproverState>,
@@ -51,10 +51,13 @@ impl TuiApprover {
     #[must_use]
     pub fn new(ui_tx: mpsc::Sender<UiEvent>, active_ticket: Arc<AtomicU64>) -> Self {
         Self {
-            ui_tx,
             active_ticket,
             next_id: AtomicU64::new(1),
-            state: Mutex::new(ApproverState::default()),
+            state: Mutex::new(ApproverState {
+                ui_tx: Some(ui_tx),
+                pending: None,
+                shutdown: false,
+            }),
             cv: Condvar::new(),
         }
     }
@@ -77,14 +80,20 @@ impl TuiApprover {
         }
     }
 
-    /// Signal TUI shutdown, waking any blocked approval waiter immediately.
+    /// Signal TUI shutdown, immediately dropping the stored `UiEvent` sender
+    /// handle and waking any blocked approval waiter.
     pub fn shutdown(&self) {
-        let mut guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.shutdown = true;
-        self.cv.notify_all();
+        let dropped_tx = {
+            let mut guard = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.shutdown = true;
+            let tx = guard.ui_tx.take();
+            self.cv.notify_all();
+            tx
+        };
+        drop(dropped_tx);
     }
 }
 
@@ -99,7 +108,7 @@ impl Approver for TuiApprover {
         let (command, truncated) = truncate_utf8(&req.display_command, MAX_APPROVAL_DISPLAY_BYTES);
         let reason = format!("bash command (timeout {}s)", req.timeout.as_secs());
 
-        {
+        let ui_tx = {
             let mut guard = self
                 .state
                 .lock()
@@ -107,11 +116,15 @@ impl Approver for TuiApprover {
             if guard.shutdown {
                 return ApprovalDecision::Deny("session closed".to_owned());
             }
+            let Some(tx) = guard.ui_tx.clone() else {
+                return ApprovalDecision::Deny("session closed".to_owned());
+            };
             guard.pending = Some(PendingApproval {
                 id: approval_id,
                 decision: None,
             });
-        }
+            tx
+        };
 
         let dto = ApprovalPromptDto {
             approval_id,
@@ -121,7 +134,7 @@ impl Approver for TuiApprover {
             reason,
             truncated,
         };
-        if self.ui_tx.send(UiEvent::ApprovalRequested(dto)).is_err() {
+        if ui_tx.send(UiEvent::ApprovalRequested(dto)).is_err() {
             let mut guard = self
                 .state
                 .lock()
@@ -133,7 +146,7 @@ impl Approver for TuiApprover {
         }
 
         let (outcome, result) = self.wait_for_resolution(approval_id, cancel);
-        let _ = self.ui_tx.send(UiEvent::ApprovalResolved {
+        let _ = ui_tx.send(UiEvent::ApprovalResolved {
             approval_id,
             outcome,
         });

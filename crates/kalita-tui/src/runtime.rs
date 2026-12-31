@@ -29,7 +29,11 @@ use ratatui::crossterm::event::{Event as CrosstermEvent, KeyEventKind, MouseEven
 use signals::{SignalListener, raise_sigtstp};
 use std::{
     io,
-    sync::mpsc::{self, RecvTimeoutError},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicI32, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -102,13 +106,21 @@ pub fn run_tui(
     let mut state = UiState::with_env(options, env.in_tmux, env.is_apple_terminal);
     let _ = state.handle_resize(init_w, init_h);
 
+    let terminating = Arc::new(AtomicBool::new(false));
+    let term_signal = Arc::new(AtomicI32::new(0));
     let (loop_tx, loop_rx) = mpsc::channel();
     let forwarder = spawn_event_forwarder(events_rx, loop_tx.clone())?;
-    let mut signals = SignalListener::spawn(loop_tx.clone())?;
+    let mut signals = SignalListener::spawn(
+        loop_tx.clone(),
+        Arc::clone(&terminating),
+        Arc::clone(&term_signal),
+    )?;
     let mut tty_reader = TtyReader::spawn(loop_tx)?;
 
     let start = Instant::now();
-    tty.draw(false, |frame| render(frame, &mut state))?;
+    if !terminating.load(Ordering::Acquire) {
+        tty.draw(false, |frame| render(frame, &mut state))?;
+    }
     let (exit, ui_closed) = {
         let mut ctx = LoopCtx {
             tty: &mut tty,
@@ -126,7 +138,7 @@ pub fn run_tui(
                 ui_closed: false,
             },
         };
-        let exit = run_event_loop(&mut ctx)?;
+        let exit = run_event_loop(&mut ctx, &terminating, &term_signal)?;
         (exit, ctx.flags.ui_closed)
     };
 
@@ -142,8 +154,24 @@ pub fn run_tui(
     Ok(exit)
 }
 
-fn run_event_loop(ctx: &mut LoopCtx<'_>) -> io::Result<TuiExit> {
+fn check_terminating(terminating: &AtomicBool, term_signal: &AtomicI32) -> Option<TuiExit> {
+    if terminating.load(Ordering::Acquire) {
+        Some(TuiExit::Terminated(term_signal.load(Ordering::Relaxed)))
+    } else {
+        None
+    }
+}
+
+fn run_event_loop(
+    ctx: &mut LoopCtx<'_>,
+    terminating: &AtomicBool,
+    term_signal: &AtomicI32,
+) -> io::Result<TuiExit> {
     loop {
+        if let Some(exit) = check_terminating(terminating, term_signal) {
+            return Ok(exit);
+        }
+
         if ctx.flags.suspended {
             match ctx.loop_rx.recv() {
                 Ok(msg) => {
@@ -154,6 +182,10 @@ fn run_event_loop(ctx: &mut LoopCtx<'_>) -> io::Result<TuiExit> {
                 Err(_) => return Ok(TuiExit::ChannelClosed),
             }
             continue;
+        }
+
+        if let Some(exit) = check_terminating(terminating, term_signal) {
+            return Ok(exit);
         }
 
         let animating = ctx.state.needs_animation();
@@ -194,6 +226,10 @@ fn run_event_loop(ctx: &mut LoopCtx<'_>) -> io::Result<TuiExit> {
             }
         };
 
+        if let Some(exit) = check_terminating(terminating, term_signal) {
+            return Ok(exit);
+        }
+
         let Some(msg) = first_msg else {
             let _ = ctx.state.tick(elapsed_millis(ctx.start));
             ctx.flags.dirty = true;
@@ -208,6 +244,9 @@ fn run_event_loop(ctx: &mut LoopCtx<'_>) -> io::Result<TuiExit> {
 
         // Coalesce immediately available events in the same wakeup without stalling.
         for _ in 0..MAX_DRAIN_BATCH {
+            if let Some(exit) = check_terminating(terminating, term_signal) {
+                return Ok(exit);
+            }
             let Ok(next) = ctx.loop_rx.try_recv() else {
                 break;
             };

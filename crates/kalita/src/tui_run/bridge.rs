@@ -102,50 +102,34 @@ impl SessionBridge {
             mem.seed_surfaced_from_context(&host.state().context);
         }
 
-        let mut full_replay = pre_replay;
-        let mut post_open_events = Vec::new();
-        let mut crash_recovered = false;
-
-        for ev in open_events {
-            match ev {
-                Event::Saved(records) => {
-                    if records.iter().any(|r| {
-                        matches!(
-                            r,
-                            Record::Stop {
-                                why: Stop::Crash,
-                                ..
-                            }
-                        )
-                    }) {
-                        crash_recovered = true;
-                    }
-                    full_replay.extend(records);
-                }
-                other => post_open_events.push(other),
-            }
-        }
-
-        let _ = params.ui_tx.send(UiEvent::SessionLoaded {
-            meta: params.config.meta.clone(),
-            replay: full_replay,
-        });
-        for ev in post_open_events {
-            let _ = params.ui_tx.send(UiEvent::Core(ev));
-        }
+        let (full_replay, post_open_events, crash_recovered) =
+            collect_open_replay(pre_replay, open_events);
+        let ui_alive = emit_session_loaded(
+            &params.ui_tx,
+            &params.config.meta,
+            full_replay,
+            post_open_events,
+        );
 
         let controller = host.controller();
         let turn_state = Arc::new(Mutex::new(TurnState::default()));
-        let shutdown_flag = Arc::new(AtomicBool::new(false));
+        let shutdown_flag = Arc::new(AtomicBool::new(!ui_alive));
         let (task_tx, task_rx) = mpsc::channel();
 
-        if !crash_recovered && let Some(prompt) = params.config.initial_prompt.take() {
+        if ui_alive
+            && !crash_recovered
+            && let Some(prompt) = params.config.initial_prompt.take()
+        {
             let mut st = turn_state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             st.busy = true;
             drop(st);
             let _ = task_tx.send(HostTask::RunTurn(prompt));
+        } else if !ui_alive {
+            params.approver.shutdown();
+            let _ = params.actions_tx.send(UiAction::Quit);
+            let _ = task_tx.send(HostTask::Shutdown);
         }
 
         let host_ctx = HostWorkerCtx {
@@ -162,9 +146,14 @@ impl SessionBridge {
             key_envs: params.config.key_envs,
             shutdown_flag: Arc::clone(&shutdown_flag),
         };
+        let host_guard = HostWorkerGuard {
+            shutdown_flag: Arc::clone(&shutdown_flag),
+            approver: Arc::clone(&params.approver),
+            actions_tx: params.actions_tx.clone(),
+        };
         let host_thread = thread::Builder::new()
             .name("kalita-tui-host".to_owned())
-            .spawn(move || run_host_worker(host_ctx))
+            .spawn(move || run_host_worker(host_ctx, host_guard))
             .map_err(|err| format!("failed to spawn host worker thread: {err}"))?;
 
         let router_ctx = RouterCtx {
@@ -268,7 +257,10 @@ fn run_action_router(ctx: &RouterCtx) {
                     }
                 } else {
                     st.busy = true;
-                    let _ = ctx.task_tx.send(HostTask::RunTurn(text));
+                    if ctx.task_tx.send(HostTask::RunTurn(text)).is_err() {
+                        st.busy = false;
+                        break;
+                    }
                 }
             }
             UiAction::Interrupt => {
@@ -312,7 +304,29 @@ struct HostWorkerCtx<M: Model + 'static, E: Executor + 'static> {
     shutdown_flag: Arc<AtomicBool>,
 }
 
-fn run_host_worker<M: Model + 'static, E: Executor + 'static>(mut ctx: HostWorkerCtx<M, E>) {
+struct HostWorkerGuard {
+    shutdown_flag: Arc<AtomicBool>,
+    approver: Arc<TuiApprover>,
+    actions_tx: mpsc::Sender<UiAction>,
+}
+
+impl Drop for HostWorkerGuard {
+    fn drop(&mut self) {
+        self.shutdown_flag.store(true, Ordering::Release);
+        self.approver.shutdown();
+        let _ = self.actions_tx.send(UiAction::Quit);
+    }
+}
+
+fn run_host_worker<M: Model + 'static, E: Executor + 'static>(
+    ctx: HostWorkerCtx<M, E>,
+    guard: HostWorkerGuard,
+) {
+    // Declare `_exit_guard` before `ctx` so `ctx` (including `ctx.ui_tx` and
+    // `ctx.host`) drops first on exit/unwind, then `_exit_guard` drops
+    // `TuiApprover`'s `ui_tx` and wakes `router_thread` with `UiAction::Quit`.
+    let _exit_guard = guard;
+    let mut ctx = ctx;
     while let Ok(task) = ctx.task_rx.recv() {
         match task {
             HostTask::Shutdown => break,
@@ -416,4 +430,55 @@ fn clear_busy(turn_state: &Mutex<TurnState>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     st.busy = false;
     st.controller_dirty = false;
+}
+
+fn collect_open_replay(
+    mut full_replay: Vec<Record>,
+    open_events: Vec<Event>,
+) -> (Vec<Record>, Vec<Event>, bool) {
+    let mut post_open_events = Vec::new();
+    let mut crash_recovered = false;
+    for ev in open_events {
+        match ev {
+            Event::Saved(records) => {
+                if records.iter().any(|r| {
+                    matches!(
+                        r,
+                        Record::Stop {
+                            why: Stop::Crash,
+                            ..
+                        }
+                    )
+                }) {
+                    crash_recovered = true;
+                }
+                full_replay.extend(records);
+            }
+            other => post_open_events.push(other),
+        }
+    }
+    (full_replay, post_open_events, crash_recovered)
+}
+
+fn emit_session_loaded(
+    ui_tx: &mpsc::Sender<UiEvent>,
+    meta: &SessionMetaDto,
+    replay: Vec<Record>,
+    post_open_events: Vec<Event>,
+) -> bool {
+    if ui_tx
+        .send(UiEvent::SessionLoaded {
+            meta: meta.clone(),
+            replay,
+        })
+        .is_err()
+    {
+        return false;
+    }
+    for ev in post_open_events {
+        if ui_tx.send(UiEvent::Core(ev)).is_err() {
+            return false;
+        }
+    }
+    true
 }

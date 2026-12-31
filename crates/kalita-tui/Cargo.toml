@@ -11,14 +11,14 @@ publish.workspace = true
 kalita-core = { path = "../kalita-core" }
 pulldown-cmark.workspace = true
 ratatui.workspace = true
-rustix = { workspace = true, features = ["termios"] }
+rustix.workspace = true
 signal-hook.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
 process-wrap.workspace = true
-rustix = { workspace = true, features = ["pty"] }
+rustix = { workspace = true, features = ["pty", "termios"] }
 vt100.workspace = true
 
 [lints]

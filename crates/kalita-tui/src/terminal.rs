@@ -151,8 +151,15 @@ pub(crate) fn take_teardown_sequence(
 }
 
 /// Write a write-only `OSC 52` clipboard escape sequence to `stdout` and flush.
+/// No-op if the TTY session is no longer active (e.g., after panic/exit teardown).
 pub fn write_osc52(seq: &str) -> io::Result<()> {
+    if !TTY_ACTIVE.load(Ordering::Acquire) {
+        return Ok(());
+    }
     let mut stdout = io::stdout().lock();
+    if !TTY_ACTIVE.load(Ordering::Acquire) {
+        return Ok(());
+    }
     stdout.write_all(seq.as_bytes())?;
     stdout.flush()
 }
@@ -228,19 +235,40 @@ impl TtySession {
 
     /// Render one frame into the in-memory buffer wrapped in DEC 2026 markers and
     /// emit the entire frame in a single buffered `stdout.write_all` + `flush`.
+    /// No-op once `TTY_ACTIVE` has been cleared by teardown.
     pub fn draw(
         &mut self,
         force_clear: bool,
         render_fn: impl FnOnce(&mut Frame<'_>),
     ) -> io::Result<()> {
+        if !TTY_ACTIVE.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.render_into_frame_buf(force_clear, render_fn)?;
         let mut stdout = io::stdout().lock();
-        self.draw_to_writer(&mut stdout, force_clear, render_fn)
+        if !TTY_ACTIVE.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let buf = self.frame_buf.0.borrow();
+        stdout.write_all(&buf)?;
+        stdout.flush()
     }
 
     /// Render one DEC 2026-framed update into an explicit writer (also used by tests).
     pub fn draw_to_writer(
         &mut self,
         writer: &mut impl Write,
+        force_clear: bool,
+        render_fn: impl FnOnce(&mut Frame<'_>),
+    ) -> io::Result<()> {
+        self.render_into_frame_buf(force_clear, render_fn)?;
+        let buf = self.frame_buf.0.borrow();
+        writer.write_all(&buf)?;
+        writer.flush()
+    }
+
+    fn render_into_frame_buf(
+        &mut self,
         force_clear: bool,
         render_fn: impl FnOnce(&mut Frame<'_>),
     ) -> io::Result<()> {
@@ -256,12 +284,11 @@ impl TtySession {
             self.terminal.swap_buffers();
         }
         self.terminal.draw(render_fn)?;
-        {
-            let mut buf = self.frame_buf.0.borrow_mut();
-            buf.extend_from_slice(DEC_2026_END);
-            writer.write_all(&buf)?;
-        }
-        writer.flush()
+        self.frame_buf
+            .0
+            .borrow_mut()
+            .extend_from_slice(DEC_2026_END);
+        Ok(())
     }
 
     /// Tear down active TTY modes before `SIGTSTP` suspend.
@@ -285,12 +312,19 @@ impl TtySession {
     }
 
     /// Toggle mouse capture live and keep the atomic teardown flag synchronized.
+    /// No-op once `TTY_ACTIVE` has been cleared by teardown.
     pub fn set_mouse_capture(&mut self, enabled: bool) -> io::Result<()> {
+        if !TTY_ACTIVE.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let mut stdout = io::stdout().lock();
+        if !TTY_ACTIVE.load(Ordering::Acquire) {
+            return Ok(());
+        }
         if enabled {
             MOUSE_ENABLED.store(true, Ordering::Release);
         }
         let seq = if enabled { MOUSE_ENABLE } else { MOUSE_DISABLE };
-        let mut stdout = io::stdout().lock();
         stdout.write_all(seq)?;
         stdout.flush()?;
         if !enabled {

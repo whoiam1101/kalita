@@ -249,8 +249,67 @@ fn scenario_6_sigterm_teardown_and_nonzero_exit() -> Result<(), Box<dyn Error>> 
 
     let raw = pty.raw_output();
     let teardown = build_teardown_sequence(false, true);
+    let teardown_pos = find_subslice(raw, &teardown).ok_or("missing teardown sequence")?;
     assert!(find_subslice(raw, DEC_2026_END).is_some());
     assert_eq!(count_subslice(raw, &teardown), 1);
+    assert!(
+        raw[teardown_pos + teardown.len()..].is_empty(),
+        "expected zero bytes after teardown, got {} trailing bytes",
+        raw.len() - (teardown_pos + teardown.len())
+    );
+    assert!(find_subslice(raw, KITTY_POP).is_none());
+    assert_dec_2026_balanced(raw);
+    assert_vt100_restored(pty.screen());
+    assert!(pty.is_cooked_termios()?);
+    Ok(())
+}
+
+#[test]
+fn scenario_6b_sigterm_during_active_streaming_emits_zero_post_teardown_bytes()
+-> Result<(), Box<dyn Error>> {
+    let mut pty = PtyChild::spawn(&PtyConfig {
+        scenario: "sigterm",
+        cols: 100,
+        rows: 30,
+        stderr_mode: StderrMode::Piped,
+        kitty_supported: false,
+    })?;
+
+    pty.wait_until(
+        |p| p.screen().alternate_screen() && p.screen().contents().contains("SIGTERM_READY_OK"),
+        TIMEOUT,
+        "sigterm streaming ready screen",
+    )?;
+
+    pty.write_all(b"stream\r")?;
+    pty.wait_until(
+        |p| {
+            let text = p.screen().contents();
+            p.screen().alternate_screen()
+                && text.contains("AUTO · Run ")
+                && text.contains("STREAM_ACTIVE_")
+        },
+        TIMEOUT,
+        "active streaming Phase::Running before SIGTERM",
+    )?;
+    assert!(!pty.is_cooked_termios()?);
+
+    pty.send_signal(Signal::TERM)?;
+    let status = pty.wait_exit(TIMEOUT)?;
+    let code = status.code().ok_or("expected clean non-zero exit code")?;
+    assert_eq!(code, 128 + Signal::TERM.as_raw());
+
+    let raw = pty.raw_output();
+    let teardown = build_teardown_sequence(false, true);
+    let teardown_pos = find_subslice(raw, &teardown).ok_or("missing teardown sequence")?;
+    let trailing = &raw[teardown_pos + teardown.len()..];
+    assert_eq!(count_subslice(raw, &teardown), 1);
+    assert!(
+        trailing.is_empty(),
+        "expected zero frame/escape bytes after teardown during active streaming, got {} bytes: {:?}",
+        trailing.len(),
+        String::from_utf8_lossy(trailing)
+    );
     assert!(find_subslice(raw, KITTY_POP).is_none());
     assert_dec_2026_balanced(raw);
     assert_vt100_restored(pty.screen());

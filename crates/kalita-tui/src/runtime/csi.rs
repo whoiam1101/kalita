@@ -26,7 +26,7 @@ pub(crate) fn parse_csi(params: &[u8], final_b: u8) -> Option<Event> {
         }));
     }
 
-    let (mods, kind) = parse_csi_mod_and_kind(params);
+    let (mods, kind) = parse_csi_mod_and_kind(params)?;
     let code = match final_b {
         b'A' => KeyCode::Up,
         b'B' => KeyCode::Down,
@@ -52,6 +52,21 @@ fn parse_csi_tilde(params: &[u8]) -> Option<KeyEvent> {
     let text = std::str::from_utf8(params).ok()?;
     let mut parts = text.split(';');
     let first = parts.next()?.parse::<u32>().ok()?;
+    if first == 27 {
+        let mod_field = parts.next()?;
+        let cp = parts.next()?.parse::<u32>().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        let (mods, kind) = decode_kitty_mod_field(mod_field);
+        let code = decode_codepoint_key(cp)?;
+        return Some(KeyEvent {
+            code,
+            modifiers: mods,
+            kind,
+            state: KeyEventState::NONE,
+        });
+    }
     let (mods, kind) = match parts.next() {
         Some(m) => decode_kitty_mod_field(m),
         None => (KeyModifiers::NONE, KeyEventKind::Press),
@@ -93,13 +108,7 @@ fn parse_kitty_csi_u(params: &[u8]) -> Option<KeyEvent> {
         Some(m) => decode_kitty_mod_field(m),
         None => (KeyModifiers::NONE, KeyEventKind::Press),
     };
-    let code = match cp {
-        13 => KeyCode::Enter,
-        9 => KeyCode::Tab,
-        27 => KeyCode::Esc,
-        127 | 8 => KeyCode::Backspace,
-        other => KeyCode::Char(char::from_u32(other)?),
-    };
+    let code = decode_codepoint_key(cp)?;
     Some(KeyEvent {
         code,
         modifiers: mods,
@@ -108,16 +117,34 @@ fn parse_kitty_csi_u(params: &[u8]) -> Option<KeyEvent> {
     })
 }
 
-fn parse_csi_mod_and_kind(params: &[u8]) -> (KeyModifiers, KeyEventKind) {
-    let Ok(text) = std::str::from_utf8(params) else {
-        return (KeyModifiers::NONE, KeyEventKind::Press);
-    };
+fn decode_codepoint_key(cp: u32) -> Option<KeyCode> {
+    match cp {
+        13 => Some(KeyCode::Enter),
+        9 => Some(KeyCode::Tab),
+        27 => Some(KeyCode::Esc),
+        127 | 8 => Some(KeyCode::Backspace),
+        other => char::from_u32(other).map(KeyCode::Char),
+    }
+}
+
+fn parse_csi_mod_and_kind(params: &[u8]) -> Option<(KeyModifiers, KeyEventKind)> {
+    let text = std::str::from_utf8(params).ok()?;
+    if text.starts_with(['?', '>', '=', '<']) {
+        return None;
+    }
     let mut parts = text.split(';');
-    let _first = parts.next();
-    match parts.next() {
+    let first = parts.next().unwrap_or("");
+    if !first.is_empty() && first != "1" {
+        return None;
+    }
+    let decoded = match parts.next() {
         Some(m) => decode_kitty_mod_field(m),
         None => (KeyModifiers::NONE, KeyEventKind::Press),
+    };
+    if parts.next().is_some() {
+        return None;
     }
+    Some(decoded)
 }
 
 fn decode_kitty_mod_field(field: &str) -> (KeyModifiers, KeyEventKind) {

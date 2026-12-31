@@ -3,7 +3,8 @@
  * oversized Bracketed Paste with split end marker, malformed/truncated CSI
  * interrupted by `Ctrl+C`/`Esc`/Cyrillic UTF-8, overlong CSI draining without
  * replaying parameter bytes, invalid UTF-8, surrogate/out-of-range Kitty CSI-u,
- * Cyrillic Kitty CSI-u, `PageDown`, and malformed/side-button SGR mouse frames.
+ * Cyrillic Kitty CSI-u, `PageDown`, unsolicited CPR / private-prefix CSI
+ * rejection, xterm `modifyOtherKeys` (`27;<mod>;13~`), and malformed SGR mouse.
  */
 use super::input_parser::InputParser;
 use crate::composer::MAX_PASTE_BYTES;
@@ -127,6 +128,33 @@ fn parser_rejects_invalid_utf8_bad_kitty_codepoints_and_side_button_mouse_while_
             press(KeyCode::Char('ч'), KeyModifiers::CONTROL),
             press(KeyCode::Char('a'), KeyModifiers::CONTROL),
             press(KeyCode::PageDown, KeyModifiers::NONE),
+        ]
+    );
+}
+
+#[test]
+fn csi_rejects_unsolicited_cpr_and_private_prefixes_and_decodes_modify_other_keys() {
+    let mut parser = InputParser::default();
+    let mut out = Vec::new();
+
+    // Unsolicited CPR (`CSI 24;1R`), non-1 first param (`CSI 2;1A`), private-prefix CSI
+    // (`?`, `>`, `=`, `<`), and incomplete `modifyOtherKeys` must all be ignored.
+    parser.feed(
+        b"\x1b[24;1R\x1b[2;1A\x1b[?1;2R\x1b[>1;2A\x1b[=1;2P\x1b[<1;2Q\x1b[27~\x1b[27;2~",
+        &mut out,
+    );
+    assert_eq!(out, Vec::<Event>::new());
+
+    // Valid unmodified/1-param CSI (`\x1b[A`, `\x1b[1;2R`) and xterm `modifyOtherKeys`
+    // (`Shift+Enter` `\x1b[27;2;13~`, `Ctrl+Enter` `\x1b[27;5;13~`) decode cleanly.
+    parser.feed(b"\x1b[A\x1b[1;2R\x1b[27;2;13~\x1b[27;5;13~", &mut out);
+    assert_eq!(
+        out,
+        vec![
+            press(KeyCode::Up, KeyModifiers::NONE),
+            press(KeyCode::F(3), KeyModifiers::SHIFT),
+            press(KeyCode::Enter, KeyModifiers::SHIFT),
+            press(KeyCode::Enter, KeyModifiers::CONTROL),
         ]
     );
 }

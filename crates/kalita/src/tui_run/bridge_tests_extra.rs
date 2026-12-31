@@ -1,15 +1,19 @@
 /*!
  * Additional regression tests for `tui_run::bridge`: `manual` mode
- * `ApproveDecision::Deny` roundtrip and stale `UiAction::Interrupt` while idle
- * or right at turn completion never aborting the next user turn.
+ * `ApproveDecision::Deny` roundtrip, stale `UiAction::Interrupt` while idle
+ * or right at turn completion never aborting the next user turn, in-flight
+ * interrupt cancellation, and host-worker panic unwinding `ui_rx` and `wait()`.
  */
 use super::*;
 use kalita_core::{
-    Call, Fault, Finish, Reply, RunStatus, Usage, VERSION,
+    Call, Fault, Finish, Json, Reply, RunStatus, Usage, VERSION, Wire,
     ports::{Cancel, Exit, Live, Request},
 };
 use kalita_host::{ApprovalMode, ManualGate};
-use kalita_provider::{AnthropicFormat, DEFAULT_SYSTEM_PROMPT, bash_tool_schema};
+use kalita_provider::{
+    AnthropicFormat, DEFAULT_SYSTEM_PROMPT, Decoder, Endpoint, Failure, Format, Http,
+    bash_tool_schema,
+};
 use kalita_tui::{ApprovalOutcome, ApproveDecision};
 use std::{
     fs::File,
@@ -399,5 +403,97 @@ fn bridge_interrupt_cancels_inflight_ask() -> Result<(), Box<dyn std::error::Err
     let _ = act_tx.send(UiAction::Quit);
     drop(act_tx);
     bridge.shutdown()?;
+    Ok(())
+}
+
+struct PanickingFormat;
+
+impl Wire for PanickingFormat {
+    fn result(&self, call: &Call, status: RunStatus, text: &str) -> Json {
+        AnthropicFormat.result(call, status, text)
+    }
+    fn note(&self, text: &str) -> Json {
+        AnthropicFormat.note(text)
+    }
+}
+
+impl Format for PanickingFormat {
+    fn name(&self) -> &'static str {
+        AnthropicFormat.name()
+    }
+    fn user(&self, _text: &str) -> Json {
+        panic!("synthetic host worker panic");
+    }
+    fn http(&self, endpoint: &Endpoint, key: Option<&str>, request: &Request<'_>) -> Http {
+        AnthropicFormat.http(endpoint, key, request)
+    }
+    fn decoder(&self) -> Box<dyn Decoder> {
+        AnthropicFormat.decoder()
+    }
+    fn failure(&self, status: u16, body: &str) -> Failure {
+        AnthropicFormat.failure(status, body)
+    }
+    fn portable(&self, context: &[Json]) -> Vec<Json> {
+        AnthropicFormat.portable(context)
+    }
+}
+
+#[test]
+fn host_worker_panic_closes_ui_channel_and_unblocks_wait_without_external_quit()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDir::new()?;
+    let root = std::fs::canonicalize(dir.path())?;
+    let layout = SessionLayout::prepare(&root, "host_panic")?;
+    let (ui_tx, ui_rx) = mpsc::channel();
+    let (act_tx, act_rx) = mpsc::channel();
+    let active_ticket = Arc::new(AtomicU64::new(0));
+    let approver = Arc::new(TuiApprover::new(ui_tx.clone(), Arc::clone(&active_ticket)));
+    let (session, mut meta) = session_meta(&root);
+    meta.manual_mode = false;
+
+    let mut bridge = SessionBridge::start(BridgeParams {
+        layout,
+        session,
+        format: Arc::new(PanickingFormat),
+        model: Arc::new(InstantReplyModel {
+            count: AtomicUsize::new(0),
+        }),
+        executor: Arc::new(NoopExec),
+        host_cfg: HostConfig::default(),
+        memory: None,
+        approver,
+        active_ticket,
+        config: BridgeConfig {
+            project_root: root,
+            meta,
+            key_envs: Vec::new(),
+            initial_prompt: Some("trigger panic".to_owned()),
+        },
+        ui_tx,
+        actions_tx: act_tx.clone(),
+        actions_rx: act_rx,
+    })?;
+    // Keep `act_tx` alive so no external `UiAction::Quit` or channel drop occurs.
+    let _keep_act_tx = act_tx;
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut disconnected = false;
+    while Instant::now() < deadline {
+        match ui_rx.recv_timeout(Duration::from_millis(50)) {
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                disconnected = true;
+                break;
+            }
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    assert!(
+        disconnected,
+        "ui_rx must disconnect promptly when host worker panics"
+    );
+    assert!(
+        bridge.wait().is_err(),
+        "bridge.wait() must return Err on host worker panic without external Quit"
+    );
     Ok(())
 }
