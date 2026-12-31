@@ -24,6 +24,14 @@ pub enum Input {
         item: Json,
         human: bool,
     },
+    /// Atomic human turn paired with an untrusted `human: false` harness note
+    /// (such as project memory retrieval) recorded before `Record::Ask`.
+    UserWithNote {
+        text: String,
+        item: Json,
+        note_text: String,
+        note_item: Json,
+    },
     Reply(Ticket, Reply),
     Fault(Ticket, Fault),
     /// `edit` is the content of transcript.json if the command changed it.
@@ -195,6 +203,34 @@ impl<W: Wire> Core<W> {
                     at: now,
                 },
             ),
+            (
+                Input::UserWithNote {
+                    text,
+                    item,
+                    note_text,
+                    note_item,
+                },
+                _,
+            ) => {
+                self.put(
+                    &mut s,
+                    Record::User {
+                        text,
+                        item,
+                        human: true,
+                        at: now,
+                    },
+                );
+                self.put(
+                    &mut s,
+                    Record::User {
+                        text: note_text,
+                        item: note_item,
+                        human: false,
+                        at: now,
+                    },
+                );
+            }
             (Input::Edit(items), Phase::Idle) => match splice(&self.state.context, &items) {
                 Some(r) => self.put(&mut s, r),
                 None => s.ignored = true,

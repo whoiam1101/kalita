@@ -33,7 +33,7 @@ ROOT_ALLOWED = set(ROOT_META) | set(SECTION_ORDER)
 
 ENTRY_REQUIRED = {"scope", "summary"}
 ENTRY_ALLOWED = ENTRY_REQUIRED | {"breaking", "details", "refs"}
-SCOPES = {"core", "host", "provider", "tui", "cli", "docs", "ci", "repo"}
+SCOPES = {"core", "host", "memory", "provider", "tui", "cli", "docs", "ci", "repo"}
 MAX_SUMMARY_LEN = 100
 
 

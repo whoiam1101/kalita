@@ -33,12 +33,27 @@ fn next_input(
     t: Ticket,
     ids: &mut u64,
     nu: &mut u64,
-) -> (Input, Option<Json>) {
+) -> (Input, Option<(Json, Option<Json>)>) {
     match g.n(14) {
-        0 | 1 => {
+        0 => {
             *ids += 1;
             let u = ids.to_string();
-            (user(&u), Some(format!("user:{u}").into()))
+            (user(&u), Some((format!("user:{u}").into(), None)))
+        }
+        1 => {
+            *ids += 1;
+            let u = ids.to_string();
+            let user_item: Json = format!("user:{u}").into();
+            let note_item: Json = format!("host:n:{u}").into();
+            (
+                Input::UserWithNote {
+                    text: u.clone(),
+                    item: user_item.clone(),
+                    note_text: format!("n:{u}"),
+                    note_item: note_item.clone(),
+                },
+                Some((user_item, Some(note_item))),
+            )
         }
         2 => (host("h"), None),
         3 => (Input::Interrupt, None),
@@ -84,7 +99,13 @@ fn next_input(
     }
 }
 
-fn check_invariants(j: &[Record], state: &State, users: &[Json], truth: &HashMap<String, &str>) {
+fn check_invariants(
+    j: &[Record],
+    state: &State,
+    users: &[Json],
+    note_pairs: &[(Json, Json)],
+    truth: &HashMap<String, &str>,
+) {
     assert_eq!(fold(j).as_ref(), Ok(state));
     assert_ne!(state.phase, Phase::Ready);
     let all: Vec<&Json> = state
@@ -95,6 +116,13 @@ fn check_invariants(j: &[Record], state: &State, users: &[Json], truth: &HashMap
         .collect();
     for u in users {
         assert_eq!(all.iter().filter(|i| **i == u).count(), 1, "lost {u}");
+    }
+    let ctx_inbox: Vec<&Json> = state.context.iter().chain(&state.inbox).collect();
+    for (u, n) in note_pairs {
+        assert_eq!(ctx_inbox.iter().filter(|i| **i == n).count(), 1, "lost {n}");
+        let user_pos = ctx_inbox.iter().position(|i| *i == u).unwrap();
+        let note_pos = ctx_inbox.iter().position(|i| *i == n).unwrap();
+        assert!(user_pos < note_pos, "note {n} reordered before {u}");
     }
     for i in all.iter().filter_map(|i| i.t().strip_prefix("call:")) {
         let res: Vec<_> = all
@@ -112,6 +140,7 @@ fn check_invariants(j: &[Record], state: &State, users: &[Json], truth: &HashMap
 #[derive(Default)]
 struct Oracle {
     users: Vec<Json>,
+    note_pairs: Vec<(Json, Json)>,
     started: HashSet<String>,
     truth: HashMap<String, &'static str>,
     asks: u32,
@@ -194,15 +223,26 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
         let t = if stale { live.wrapping_sub(1) } else { live };
         let id = c.state().calls.front().map(|k| k.id.clone());
         let (input, fresh) = next_input(&mut g, c.state(), t, &mut ids, &mut nu);
-        let (is_ran, is_reply, human, esc) = (
+        let (is_ran, is_reply, is_user_with_note, human, esc) = (
             matches!(input, Input::Ran { .. }),
             matches!(input, Input::Reply(..)),
+            matches!(input, Input::UserWithNote { .. }),
             fresh.is_some(),
             matches!(input, Input::Interrupt),
         );
         let s = c.handle(1, input);
         if stale && (is_ran || is_reply) {
             assert!(s.ignored && s.records.is_empty(), "stale answer accepted");
+        }
+        if is_user_with_note && !s.ignored {
+            assert!(matches!(
+                s.records.as_slice(),
+                [
+                    Record::User { human: true, .. },
+                    Record::User { human: false, .. },
+                    ..
+                ]
+            ));
         }
         if human {
             oracle.asks = 0;
@@ -215,7 +255,12 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
                 limits: l,
             };
         } else {
-            oracle.users.extend(fresh);
+            if let Some((user_item, note_item)) = fresh {
+                if let Some(note_item) = note_item {
+                    oracle.note_pairs.push((user_item.clone(), note_item));
+                }
+                oracle.users.push(user_item);
+            }
             if is_ran && !s.ignored {
                 oracle.truth.insert(id.unwrap(), "Ok");
             }
@@ -239,7 +284,13 @@ fn random(seed: u64, steps: usize) -> (usize, usize) {
             j.extend(r.records);
             c = n;
         }
-        check_invariants(&j, c.state(), &oracle.users, &oracle.truth);
+        check_invariants(
+            &j,
+            c.state(),
+            &oracle.users,
+            &oracle.note_pairs,
+            &oracle.truth,
+        );
     }
     (j.len(), crashes)
 }

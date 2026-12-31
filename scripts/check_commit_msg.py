@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 TYPES = "feat|fix|security|refactor|perf|test|docs|ci|chore"
-SCOPES = "core|host|provider|tui|cli|docs|ci|repo"
+SCOPES = "core|host|memory|provider|tui|cli|docs|ci|repo"
 SUBJECT_RE = re.compile(rf"^({TYPES})\(({SCOPES})\): ([a-z0-9].*)$")
 FOOTER_RE = re.compile(r"^(Refs|Fixes|Closes) #[1-9]\d*$")
 BYPASS_PREFIXES = ("Merge ", "Revert ", "fixup! ", "squash! ")

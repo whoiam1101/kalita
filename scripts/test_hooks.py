@@ -4,13 +4,19 @@
 from __future__ import annotations
 
 import datetime
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
 import check_changelog
 import check_commit_msg
 import check_repo_rules
+import release_notes
 
 
 class ChangelogTests(unittest.TestCase):
@@ -21,6 +27,9 @@ class ChangelogTests(unittest.TestCase):
             "[[ security ]] # note\n"
             'scope = "host"\n'
             'summary = "Protect git hooks"\n\n'
+            "[[feat]]\n"
+            'scope = "memory"\n'
+            'summary = "Add project graph memory store"\n\n'
             "[[fix]]\n"
             'scope = "core"\n'
             'summary = "Clamp counter overflow"\n'
@@ -54,6 +63,21 @@ class ChangelogTests(unittest.TestCase):
                 check_changelog.validate_file(bad_utf8, datetime.date(2026, 12, 25), errs)
                 self.assertTrue(errs, f"expected failure for {body!r}")
 
+    def test_rejects_unknown_scope(self) -> None:
+        body = (
+            "schema = 1\n"
+            "date = 2026-12-25\n\n"
+            "[[feat]]\n"
+            'scope = "unknown"\n'
+            'summary = "Reject unregistered scope"\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "2026-12-25.toml"
+            p.write_text(body, encoding="utf-8")
+            errs: list[str] = []
+            check_changelog.validate_file(p, datetime.date(2026, 12, 25), errs)
+            self.assertTrue(any("scope" in e for e in errs))
+
     def test_rejects_symlink_in_changelog_dir(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -67,6 +91,7 @@ class ChangelogTests(unittest.TestCase):
 class CommitMsgTests(unittest.TestCase):
     def test_valid_messages(self) -> None:
         self.assertEqual(check_commit_msg.validate_message("feat(core): add state machine\n"), [])
+        self.assertEqual(check_commit_msg.validate_message("feat(memory): add graph index\n"), [])
         self.assertEqual(
             check_commit_msg.validate_message(
                 "security(host): isolate .git read-only\n\nPrevent hook planting via parent rename.\n\nRefs #42\n"
@@ -119,6 +144,13 @@ class RepoRulesTests(unittest.TestCase):
 
     def test_current_repo_passes(self) -> None:
         self.assertEqual(check_repo_rules.check_repo(check_repo_rules.REPO_ROOT), [])
+
+    def test_scope_lists_match_across_scripts(self) -> None:
+        changelog_scopes = check_changelog.SCOPES
+        commit_scopes = set(check_commit_msg.SCOPES.split("|"))
+        release_scopes = set(release_notes.SCOPES.split("|"))
+        self.assertEqual(changelog_scopes, commit_scopes)
+        self.assertEqual(changelog_scopes, release_scopes)
 
 
 if __name__ == "__main__":

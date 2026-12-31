@@ -51,7 +51,7 @@ Refs #<issue>
 ```
 
 - **Type**: `feat`, `fix`, `security`, `refactor`, `perf`, `test`, `docs`, `ci`, `chore`.
-- **Scope**: crate or area (`core`, `host`, `provider`, `tui`, `cli`, `docs`, `ci`, `repo`).
+- **Scope**: crate or area (`core`, `host`, `memory`, `provider`, `tui`, `cli`, `docs`, `ci`, `repo`).
 - **Subject**: lowercase, imperative mood, no trailing period, max 72 characters.
 - **Body**: separated by one blank line; 1–5 short lines or bullets explaining *why* (not a list of edited files).
   May be omitted only for trivial one-line fixes.

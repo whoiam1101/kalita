@@ -150,6 +150,29 @@ class ReleaseNotesTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_notes.generate_release_notes(root, tag="v0.5.0", repo="bad repo")
 
+    def test_parses_and_renders_memory_scope(self) -> None:
+        raw = f"{'m' * 40}\x1fmmmmmmm\x1ffeat(memory): add project graph store\x1fRefs #9\n\x1e"
+        parsed = release_notes.parse_commits(raw)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0].kind, "feat")
+        self.assertEqual(parsed[0].scope, "memory")
+        self.assertEqual(parsed[0].summary, "add project graph store")
+        self.assertEqual(parsed[0].issues, ("#9",))
+
+        out = release_notes.render_release_notes(
+            tag="v0.6.0",
+            prev_tag="v0.5.0",
+            repo="whoiam1101/kalita",
+            summary="Project graph memory.",
+            commits=parsed,
+            breaking=[],
+            changelog_files=[],
+        )
+        self.assertIn(
+            f"- **memory**: add project graph store ([mmmmmmm](https://github.com/whoiam1101/kalita/commit/{'m' * 40})) (#9)",
+            out,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

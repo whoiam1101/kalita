@@ -1,0 +1,10 @@
+schema = 1
+date = 2026-12-31
+
+[[feat]]
+scope = "core"
+summary = "Support atomic human turns paired with untrusted harness notes"
+details = [
+  "Add Input::UserWithNote to batch Record::User { human: true } and Record::User { human: false } before Record::Ask without changing VERSION = 1.",
+  "Register the memory scope in commit, changelog, and release-notes validators.",
+]

@@ -2,6 +2,7 @@
  * Deterministic unit and regression tests for the `machine` state machine,
  * journal fold invariants, limits, edits, and crash recovery.
  */
+mod note;
 mod random;
 mod support;
 

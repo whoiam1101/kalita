@@ -49,7 +49,7 @@ summary = "Reject torn journal tail on recovery"
 | root | `schema` | integer | yes | `1`, first key |
 | root | `date` | TOML date | yes | matches filename `YYYY-MM-DD`, second key |
 | root | `[[<section>]]` | array of tables | yes | at least one section, in canonical order |
-| entry | `scope` | string | yes | `core`, `host`, `provider`, `tui`, `cli`, `docs`, `ci`, `repo` |
+| entry | `scope` | string | yes | `core`, `host`, `memory`, `provider`, `tui`, `cli`, `docs`, `ci`, `repo` |
 | entry | `summary` | string | yes | capitalized imperative single line, max 100 chars, no trailing period |
 | entry | `breaking` | boolean | no | defaults to `false` |
 | entry | `details` | array of strings | no | non-empty array of single-line items |
