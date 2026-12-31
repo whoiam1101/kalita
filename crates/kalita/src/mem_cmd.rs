@@ -20,9 +20,9 @@ use kalita_host::{
     load_user_config, user_config_path,
 };
 use kalita_memory::{
-    Graph, MemoryEvent, MemoryStore, SearchQuery, export_dot, export_json, export_mermaid,
-    format_neighbors, format_search_results, neighbors, redact_node, redact_secrets,
-    render_overview, render_tree, search, show_node, validate_anchor_path,
+    MemoryStore, SearchQuery, export_dot, export_json, export_mermaid, format_neighbors,
+    format_search_results, neighbors, redact_secrets, render_overview, render_tree, search,
+    show_node, validate_anchor_path,
 };
 use std::{
     collections::BTreeSet,
@@ -226,23 +226,6 @@ fn establish_fresh_mem_kalita(
     }
 }
 
-fn redact_graph(graph: &Graph, extra_secrets: &[String]) -> Graph {
-    let mut events = Vec::with_capacity(graph.nodes().len() + graph.edges().len());
-    for node in graph.nodes().values() {
-        let mut cloned = node.clone();
-        redact_node(&mut cloned, extra_secrets);
-        events.push(MemoryEvent::UpsertNode { node: cloned });
-    }
-    for edge in graph.edges() {
-        let mut cloned = edge.clone();
-        if let Some(hash) = &mut cloned.content_hash {
-            *hash = redact_secrets(hash, extra_secrets);
-        }
-        events.push(MemoryEvent::AddEdge { edge: cloned });
-    }
-    Graph::from_events(events)
-}
-
 fn run_graph(
     store: &MemoryStore,
     args: &GraphArgs,
@@ -251,38 +234,47 @@ fn run_graph(
 ) -> Result<String, CmdErr> {
     let graph = store.load().map_err(|err| err.to_string())?;
     let stale = compute_graph_stale(store.project_root(), &graph);
-    let redacted_owner = (!extra_secrets.is_empty()).then(|| redact_graph(&graph, extra_secrets));
-    let view = redacted_owner.as_ref().unwrap_or(&graph);
     let ansi_color = color_allowed && !args.no_color;
 
     let rendered = match args.format {
         GraphFormat::Tree => match args.target.as_deref() {
-            Some(target) => render_tree(view, target, args.depth, args.history, &stale, ansi_color)
-                .map_err(|err| err.to_string())?,
-            None => render_overview(view, &stale, ansi_color),
+            Some(target) => render_tree(
+                &graph,
+                target,
+                args.depth,
+                args.history,
+                &stale,
+                ansi_color,
+                extra_secrets,
+            )
+            .map_err(|err| err.to_string())?,
+            None => render_overview(&graph, &stale, ansi_color, extra_secrets),
         },
         GraphFormat::Dot => export_dot(
-            view,
+            &graph,
             args.target.as_deref(),
             args.depth,
             args.history,
             &stale,
+            extra_secrets,
         )
         .map_err(|err| err.to_string())?,
         GraphFormat::Mermaid => export_mermaid(
-            view,
+            &graph,
             args.target.as_deref(),
             args.depth,
             args.history,
             &stale,
+            extra_secrets,
         )
         .map_err(|err| err.to_string())?,
         GraphFormat::Json => export_json(
-            view,
+            &graph,
             args.target.as_deref(),
             args.depth,
             args.history,
             &stale,
+            extra_secrets,
         )
         .map_err(|err| err.to_string())?,
     };

@@ -4,8 +4,8 @@
  * including ANSI/OSC 52/C0/BiDi sanitization and escaping checks.
  */
 use kalita_memory::{
-    AddNodeInput, AnchorInput, Edge, EdgeInput, EdgeKind, Graph, MAX_RENDER_LINES, MemoryEvent,
-    MemoryStore, Node, NodeKind, REDACTED, export_dot, export_json, export_mermaid,
+    AddNodeInput, AnchorInput, Edge, EdgeInput, EdgeKind, Graph, MAX_RENDER_LINES, MemoryError,
+    MemoryEvent, MemoryStore, Node, NodeKind, REDACTED, export_dot, export_json, export_mermaid,
     render_overview, render_tree,
 };
 use std::{collections::BTreeSet, error::Error};
@@ -113,6 +113,7 @@ fn render_tree_and_overview_support_file_resolution_and_stats() -> TestResult {
         false,
         &stale,
         false,
+        &[],
     )?;
     assert_no_unsafe_terminal_chars(&tree_plain, false);
     assert!(tree_plain.contains("[file] crates/kalita-host/src/runner.rs"));
@@ -123,11 +124,11 @@ fn render_tree_and_overview_support_file_resolution_and_stats() -> TestResult {
     assert!(tree_plain.contains('└') || tree_plain.contains('├'));
 
     // ANSI-16 color mode emits escape codes for styling.
-    let tree_color = render_tree(&graph, "p12", 2, false, &stale, true)?;
+    let tree_color = render_tree(&graph, "p12", 2, false, &stale, true, &[])?;
     assert!(tree_color.contains("\x1b["));
 
     // Overview includes counts, stale ratio, components, hubs, and orphans.
-    let overview = render_overview(&graph, &stale, false);
+    let overview = render_overview(&graph, &stale, false, &[]);
     assert_no_unsafe_terminal_chars(&overview, false);
     assert!(overview.contains("nodes: 4 | edges: 2 | components: 2"));
     assert!(overview.contains("[stale]: 1/4 (25.0%)"));
@@ -186,31 +187,31 @@ fn neutralizes_ansi_osc52_bidi_and_escapes_dot_mermaid_json() -> TestResult {
     let stale = BTreeSet::from(["n-evil".to_owned()]);
 
     // 1. Tree (plain & ANSI-16 color) & Overview
-    let tree = render_tree(&graph, "n-evil", 2, false, &stale, false)?;
+    let tree = render_tree(&graph, "n-evil", 2, false, &stale, false, &[])?;
     assert_no_unsafe_terminal_chars(&tree, false);
     assert!(tree.contains("red"));
     assert!(tree.contains("spoof"));
     assert!(tree.contains(REDACTED));
     assert!(!tree.contains("ForeignShardSecret12345"));
 
-    let tree_color = render_tree(&graph, "n-evil", 2, false, &stale, true)?;
+    let tree_color = render_tree(&graph, "n-evil", 2, false, &stale, true, &[])?;
     assert_no_unsafe_terminal_chars(&tree_color, true);
     assert!(tree_color.contains("\x1b["));
     assert!(!tree_color.contains("\x1b[31mred"));
     assert!(!tree_color.contains("ForeignShardSecret12345"));
 
-    let overview = render_overview(&graph, &stale, false);
+    let overview = render_overview(&graph, &stale, false, &[]);
     assert_no_unsafe_terminal_chars(&overview, false);
     assert!(!overview.contains("ForeignShardSecret12345"));
 
     // 2. DOT & Mermaid exports: sanitized, escaped, and redacted
-    let dot = export_dot(&graph, None, 2, false, &stale)?;
+    let dot = export_dot(&graph, None, 2, false, &stale, &[])?;
     assert_no_unsafe_terminal_chars(&dot, false);
     assert!(dot.starts_with("digraph kalita_memory {"));
     assert!(dot.contains("\\\"quoted\\\""));
     assert!(!dot.contains("ForeignShardSecret12345"));
 
-    let mermaid = export_mermaid(&graph, Some("n-evil"), 1, false, &stale)?;
+    let mermaid = export_mermaid(&graph, Some("n-evil"), 1, false, &stale, &[])?;
     assert_no_unsafe_terminal_chars(&mermaid, false);
     assert!(mermaid.starts_with("graph TD\n"));
     assert!(mermaid.contains("n0[\""));
@@ -221,7 +222,7 @@ fn neutralizes_ansi_osc52_bidi_and_escapes_dot_mermaid_json() -> TestResult {
     assert!(!mermaid.contains("ForeignShardSecret12345"));
 
     // 3. JSON export: valid JSON + decoded string fields sanitized & redacted
-    let json_text = export_json(&graph, Some("n-evil"), 1, false, &stale)?;
+    let json_text = export_json(&graph, Some("n-evil"), 1, false, &stale, &[])?;
     assert_no_unsafe_terminal_chars(&json_text, false);
     let parsed: serde_json::Value = serde_json::from_str(&json_text)?;
     assert_eq!(parsed["schema"], 1);
@@ -313,7 +314,7 @@ fn render_tree_protects_against_cycles() -> TestResult {
     )?;
 
     let graph = store.load()?;
-    let tree = render_tree(&graph, "a", 4, false, &BTreeSet::new(), false)?;
+    let tree = render_tree(&graph, "a", 4, false, &BTreeSet::new(), false, &[])?;
     assert!(tree.contains("(cycle)"));
     Ok(())
 }
@@ -350,7 +351,7 @@ fn render_tree_caps_output_lines_on_dense_clique() -> TestResult {
         }
     }
     let graph = Graph::from_events(events);
-    let tree = render_tree(&graph, "k0", 8, false, &BTreeSet::new(), false)?;
+    let tree = render_tree(&graph, "k0", 8, false, &BTreeSet::new(), false, &[])?;
     let line_count = tree.lines().count();
     assert!(
         line_count <= MAX_RENDER_LINES + 1,
@@ -358,5 +359,105 @@ fn render_tree_caps_output_lines_on_dense_clique() -> TestResult {
         MAX_RENDER_LINES + 1
     );
     assert!(tree.contains("... (truncated)"));
+    Ok(())
+}
+
+#[test]
+fn viz_exports_redact_extra_secrets_in_custom_node_ids_and_error_display_is_sanitized() -> TestResult
+{
+    let secret = "sec\"[custom]id".to_owned();
+    let custom_id = format!("dec-{secret}-1");
+    let graph = Graph::from_events([
+        MemoryEvent::UpsertNode {
+            node: Node {
+                id: custom_id.clone(),
+                kind: NodeKind::Decision,
+                title: format!("title-{secret}"),
+                body: format!("body-{secret}"),
+                tags: vec![format!("tag-{secret}")],
+                path: None,
+                commit_sha: None,
+                created_at_ms: 10,
+                updated_at_ms: 10,
+            },
+        },
+        MemoryEvent::UpsertNode {
+            node: Node {
+                id: "dec-peer".to_owned(),
+                kind: NodeKind::Decision,
+                title: "peer".to_owned(),
+                body: String::new(),
+                tags: Vec::new(),
+                path: None,
+                commit_sha: None,
+                created_at_ms: 11,
+                updated_at_ms: 11,
+            },
+        },
+        MemoryEvent::AddEdge {
+            edge: Edge {
+                from: custom_id.clone(),
+                kind: EdgeKind::RelatesTo,
+                to: "dec-peer".to_owned(),
+                content_hash: Some(secret.clone()),
+                created_at_ms: 12,
+            },
+        },
+    ]);
+    let extra = [secret.clone()];
+    let empty = BTreeSet::new();
+
+    let tree = render_tree(&graph, &custom_id, 2, false, &empty, false, &extra)?;
+    let overview = render_overview(&graph, &empty, false, &extra);
+    let dot = export_dot(&graph, None, 2, false, &empty, &extra)?;
+    let mermaid = export_mermaid(&graph, None, 2, false, &empty, &extra)?;
+    let json_text = export_json(&graph, None, 2, false, &empty, &extra)?;
+
+    for rendered in [&tree, &overview, &dot, &mermaid, &json_text] {
+        assert!(!rendered.contains(&secret), "secret leaked: {rendered}");
+    }
+    assert!(tree.contains("dec-[REDACTED]-1"));
+    assert!(overview.contains("dec-[REDACTED]-1"));
+    assert!(dot.contains("dec-[REDACTED]-1"));
+    assert!(mermaid.contains("title-#91;REDACTED#93;"));
+    let parsed: serde_json::Value = serde_json::from_str(&json_text)?;
+    assert!(
+        parsed["nodes"]
+            .as_array()
+            .is_some_and(|ns| ns.iter().any(|n| n["id"] == "dec-[REDACTED]-1"))
+    );
+    assert!(
+        parsed["edges"]
+            .as_array()
+            .is_some_and(|es| es.iter().any(|e| e["from"] == "dec-[REDACTED]-1"))
+    );
+
+    // MemoryError::Display sanitizes interpolated untrusted strings.
+    let errs = [
+        MemoryError::NodeTooLarge {
+            id: "id\x1b[31m\u{202e}x".to_owned(),
+            size: 3000,
+            max_bytes: 2048,
+        },
+        MemoryError::InvalidInput("bad\x1b]52;c;QUFB\x07".to_owned()),
+        MemoryError::NotFound("miss\x1b[2J\nline".to_owned()),
+        MemoryError::UnsupportedSchema {
+            file: "f\x1b[1m.jsonl".to_owned(),
+            line: 1,
+            found: 9,
+            max: 1,
+        },
+        MemoryError::CorruptShard {
+            file: "s\u{202e}.jsonl".to_owned(),
+            line: 2,
+            reason: "r\x1b[31m\x07".to_owned(),
+        },
+        MemoryError::SecurityViolation("sec\x1b[0m\u{200b}".to_owned()),
+    ];
+    for err in errs {
+        let rendered = err.to_string();
+        assert_no_unsafe_terminal_chars(&rendered, false);
+        assert!(!rendered.contains('\n'), "newline leaked in {rendered:?}");
+    }
     Ok(())
 }

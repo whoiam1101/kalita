@@ -357,7 +357,7 @@ pub fn validate_anchor_path(path: &str) -> Result<(), MemoryError> {
                 "anchor path must not contain '.' or '..' segments".to_owned(),
             ));
         }
-        if idx == 0 && segment == ".kalita" {
+        if idx == 0 && segment.eq_ignore_ascii_case(".kalita") {
             return Err(MemoryError::InvalidInput(
                 "anchor path must not target '.kalita/'".to_owned(),
             ));

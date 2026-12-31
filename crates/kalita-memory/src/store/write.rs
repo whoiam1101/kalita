@@ -159,11 +159,8 @@ pub(super) fn build_episode_batch(
     input: EpisodeInput,
     extra_secrets: &[String],
 ) -> Result<(Node, Vec<Node>, Vec<Edge>), MemoryError> {
-    let ep_id = input.id.unwrap_or_else(|| {
-        generate_node_id(NodeKind::Episode, &input.title, &input.body, input.now_ms)
-    });
     let mut ep_node = Node {
-        id: ep_id.clone(),
+        id: String::new(),
         kind: NodeKind::Episode,
         title: input.title,
         body: input.body,
@@ -174,6 +171,15 @@ pub(super) fn build_episode_batch(
         updated_at_ms: input.now_ms,
     };
     redact_node(&mut ep_node, extra_secrets);
+    let ep_id = input.id.unwrap_or_else(|| {
+        generate_node_id(
+            NodeKind::Episode,
+            &ep_node.title,
+            &ep_node.body,
+            input.now_ms,
+        )
+    });
+    ep_node.id.clone_from(&ep_id);
     validate_node(&ep_node)?;
 
     let mut nodes = vec![ep_node.clone()];

@@ -1,14 +1,14 @@
 /*!
  * FD-pinned filesystem primitives for `.kalita/memory/` and `.kalita/cache/`:
  * `O_NOFOLLOW` symlink refusal, `0700`/`0600` permission enforcement,
- * advisory `flock`, atomic `renameat` writes, and shard directory listing.
+ * atomic `renameat` writes, and shard directory listing.
  */
 use crate::error::MemoryError;
 use rustix::{
     fd::{AsFd, BorrowedFd, OwnedFd},
     fs::{
-        AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, fchmod, flock, fstat, fsync,
-        ftruncate, mkdirat, openat, renameat, statat, unlinkat,
+        AtFlags, CWD, Dir, FileType, Mode, OFlags, fchmod, fstat, fsync, ftruncate, mkdirat,
+        openat, renameat, statat, unlinkat,
     },
     io::{Errno, retry_on_intr},
     path::Arg,
@@ -22,41 +22,8 @@ use std::{
 
 const MAX_SHARD_NAME_BYTES: usize = 128;
 const MAX_TMP_ATTEMPTS: usize = 1024;
-const LOCK_FILE: &str = "memory.lock";
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// Advisory `flock` guard (exclusive for writes/compaction, shared for reads)
-/// on `.kalita/memory/memory.lock`.
-pub(crate) struct MemoryLock {
-    _fd: OwnedFd,
-}
-
-impl MemoryLock {
-    pub(crate) fn acquire(memory_fd: BorrowedFd<'_>) -> Result<Self, MemoryError> {
-        let (fd, created) =
-            open_regular_rw_0600(memory_fd, LOCK_FILE, ".kalita/memory/memory.lock")?;
-        if created {
-            retry_on_intr(|| fsync(memory_fd)).map_err(io::Error::from)?;
-        }
-        retry_on_intr(|| flock(fd.as_fd(), FlockOperation::LockExclusive))
-            .map_err(io::Error::from)?;
-        Ok(Self { _fd: fd })
-    }
-
-    /// Acquire a shared `flock` if `memory.lock` already exists, without creating files
-    /// during read-only operations.
-    pub(crate) fn acquire_shared_if_exists(
-        memory_fd: BorrowedFd<'_>,
-    ) -> Result<Option<Self>, MemoryError> {
-        let Some((fd, _)) = open_regular_ro(memory_fd, LOCK_FILE, ".kalita/memory/memory.lock")?
-        else {
-            return Ok(None);
-        };
-        retry_on_intr(|| flock(fd.as_fd(), FlockOperation::LockShared)).map_err(io::Error::from)?;
-        Ok(Some(Self { _fd: fd }))
-    }
-}
 
 /// Validate a shard filename under `.kalita/memory/events/`.
 ///
@@ -196,8 +163,9 @@ pub(crate) fn open_regular_ro(
         openat(
             parent,
             name,
-            // O_NONBLOCK prevents blocking on FIFOs/devices before fstat verifies S_ISREG.
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            // O_NONBLOCK | O_NOCTTY prevents blocking on FIFOs/devices or acquiring a
+            // controlling terminal before fstat verifies S_ISREG.
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
             Mode::empty(),
         )
     }) {
@@ -231,7 +199,7 @@ pub(crate) fn open_regular_rw_0600(
         openat(
             parent,
             name,
-            OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
             Mode::empty(),
         )
     }) {
@@ -245,7 +213,8 @@ pub(crate) fn open_regular_rw_0600(
                         | OFlags::CREATE
                         | OFlags::NOFOLLOW
                         | OFlags::CLOEXEC
-                        | OFlags::NONBLOCK,
+                        | OFlags::NONBLOCK
+                        | OFlags::NOCTTY,
                     mode_0600,
                 )
             })

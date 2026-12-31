@@ -43,6 +43,7 @@ struct TreeRenderCtx<'a> {
     stale: &'a BTreeSet<String>,
     superseded: &'a BTreeSet<String>,
     ansi_color: bool,
+    extra_secrets: &'a [String],
 }
 
 struct TreeRenderState<'a> {
@@ -52,8 +53,8 @@ struct TreeRenderState<'a> {
     out: String,
 }
 
-fn sanitize_and_redact_single(input: &str) -> String {
-    redact_secrets(&sanitize_single_line(input), &[])
+fn sanitize_and_redact_single(input: &str, extra_secrets: &[String]) -> String {
+    redact_secrets(&sanitize_single_line(input), extra_secrets)
 }
 
 /// Render a focused Unicode box-drawing neighborhood tree around `target_id_or_file`.
@@ -68,6 +69,7 @@ pub fn render_tree(
     include_history: bool,
     stale: &BTreeSet<String>,
     ansi_color: bool,
+    extra_secrets: &[String],
 ) -> Result<String, MemoryError> {
     let resolved = graph
         .resolve_node_id(target_id_or_file)
@@ -87,7 +89,7 @@ pub fn render_tree(
     let _ = writeln!(
         acc.out,
         "{}",
-        format_node_label(root, stale, &superseded, ansi_color)
+        format_node_label(root, stale, &superseded, ansi_color, extra_secrets)
     );
 
     acc.ancestors.insert(root.id.as_str());
@@ -98,6 +100,7 @@ pub fn render_tree(
         stale,
         superseded: &superseded,
         ansi_color,
+        extra_secrets,
     };
     render_children(&ctx, root, 0, "", &mut acc);
 
@@ -112,7 +115,12 @@ pub fn render_tree(
 /// Render a summary overview of the memory graph: node counts by kind, total edges,
 /// `[stale]` ratio, connected components, top hubs by degree, and orphan nodes.
 #[must_use]
-pub fn render_overview(graph: &Graph, stale: &BTreeSet<String>, ansi_color: bool) -> String {
+pub fn render_overview(
+    graph: &Graph,
+    stale: &BTreeSet<String>,
+    ansi_color: bool,
+    extra_secrets: &[String],
+) -> String {
     let total_nodes = graph.nodes().len();
     let total_edges = graph.edges().len();
     let superseded = graph.superseded_ids();
@@ -156,7 +164,7 @@ pub fn render_overview(graph: &Graph, stale: &BTreeSet<String>, ansi_color: bool
     if !hubs.is_empty() {
         out.push_str("top hubs:\n");
         for (node, deg) in hubs {
-            let label = format_node_label(node, stale, &superseded, ansi_color);
+            let label = format_node_label(node, stale, &superseded, ansi_color, extra_secrets);
             let _ = writeln!(out, "  {label} (degree {deg})");
         }
     }
@@ -166,7 +174,7 @@ pub fn render_overview(graph: &Graph, stale: &BTreeSet<String>, ansi_color: bool
     } else {
         let _ = writeln!(out, "orphans: {}", orphans.len());
         for node in orphans.into_iter().take(10) {
-            let label = format_node_label(node, stale, &superseded, ansi_color);
+            let label = format_node_label(node, stale, &superseded, ansi_color, extra_secrets);
             let _ = writeln!(out, "  {label}");
         }
     }
@@ -201,7 +209,13 @@ fn render_children<'a>(
         };
         let styled_branch = paint(branch, ANSI_DIM, ctx.ansi_color);
         let styled_edge = paint(child.edge_kind, ANSI_DIM, ctx.ansi_color);
-        let label = format_node_label(child.target, ctx.stale, ctx.superseded, ctx.ansi_color);
+        let label = format_node_label(
+            child.target,
+            ctx.stale,
+            ctx.superseded,
+            ctx.ansi_color,
+            ctx.extra_secrets,
+        );
 
         state.lines_emitted += 1;
         if state.ancestors.contains(child.target.id.as_str()) {
@@ -271,9 +285,10 @@ fn format_node_label(
     stale: &BTreeSet<String>,
     superseded: &BTreeSet<String>,
     ansi_color: bool,
+    extra_secrets: &[String],
 ) -> String {
-    let safe_id = sanitize_and_redact_single(&node.id);
-    let safe_title = sanitize_and_redact_single(&node.title);
+    let safe_id = sanitize_and_redact_single(&node.id, extra_secrets);
+    let safe_title = sanitize_and_redact_single(&node.title, extra_secrets);
     let badge = if node.kind == NodeKind::File {
         paint("[file]", kind_ansi_color(node.kind), ansi_color)
     } else {
@@ -287,7 +302,7 @@ fn format_node_label(
     let display_title = if node.kind == NodeKind::File {
         node.path
             .as_deref()
-            .map_or(safe_title, sanitize_and_redact_single)
+            .map_or(safe_title, |p| sanitize_and_redact_single(p, extra_secrets))
     } else {
         safe_title
     };

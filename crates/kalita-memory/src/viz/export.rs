@@ -24,12 +24,12 @@ struct SelectedSubgraph<'a> {
     superseded: BTreeSet<String>,
 }
 
-fn safe_single(input: &str) -> String {
-    redact_secrets(&sanitize_single_line(input), &[])
+fn safe_single(input: &str, extra_secrets: &[String]) -> String {
+    redact_secrets(&sanitize_single_line(input), extra_secrets)
 }
 
-fn safe_multi(input: &str) -> String {
-    redact_secrets(&sanitize_multi_line(input), &[])
+fn safe_multi(input: &str, extra_secrets: &[String]) -> String {
+    redact_secrets(&sanitize_multi_line(input), extra_secrets)
 }
 
 /// Export the full graph or a focused subgraph around `target` as Graphviz DOT.
@@ -39,6 +39,7 @@ pub fn export_dot(
     depth: usize,
     include_history: bool,
     stale: &BTreeSet<String>,
+    extra_secrets: &[String],
 ) -> Result<String, MemoryError> {
     let SelectedSubgraph {
         nodes,
@@ -48,8 +49,12 @@ pub fn export_dot(
     let mut out = String::from("digraph kalita_memory {\n");
 
     for node in &nodes {
-        let safe_id = escape_dot(&safe_single(&node.id));
-        let mut label = format!("[{}] {}", node.kind.as_str(), safe_single(&node.title));
+        let safe_id = escape_dot(&safe_single(&node.id, extra_secrets));
+        let mut label = format!(
+            "[{}] {}",
+            node.kind.as_str(),
+            safe_single(&node.title, extra_secrets)
+        );
         if stale.contains(&node.id) {
             label.push_str(" [stale]");
         }
@@ -61,8 +66,8 @@ pub fn export_dot(
     }
 
     for edge in &edges {
-        let from = escape_dot(&safe_single(&edge.from));
-        let to = escape_dot(&safe_single(&edge.to));
+        let from = escape_dot(&safe_single(&edge.from, extra_secrets));
+        let to = escape_dot(&safe_single(&edge.to, extra_secrets));
         let kind = escape_dot(edge.kind.as_str());
         let _ = writeln!(out, "  \"{from}\" -> \"{to}\" [label=\"{kind}\"];");
     }
@@ -78,6 +83,7 @@ pub fn export_mermaid(
     depth: usize,
     include_history: bool,
     stale: &BTreeSet<String>,
+    extra_secrets: &[String],
 ) -> Result<String, MemoryError> {
     let SelectedSubgraph {
         nodes,
@@ -91,7 +97,11 @@ pub fn export_mermaid(
         let alias = format!("n{idx}");
         id_map.insert(node.id.as_str(), alias.clone());
 
-        let mut raw_label = format!("{}: {}", node.kind.as_str(), safe_single(&node.title));
+        let mut raw_label = format!(
+            "{}: {}",
+            node.kind.as_str(),
+            safe_single(&node.title, extra_secrets)
+        );
         if stale.contains(&node.id) {
             raw_label.push_str(" [stale]");
         }
@@ -152,6 +162,7 @@ pub fn export_json(
     depth: usize,
     include_history: bool,
     stale: &BTreeSet<String>,
+    extra_secrets: &[String],
 ) -> Result<String, MemoryError> {
     let SelectedSubgraph {
         nodes,
@@ -164,13 +175,20 @@ pub fn export_json(
         nodes: nodes
             .into_iter()
             .map(|node| ExportedNode {
-                id: safe_single(&node.id),
+                id: safe_single(&node.id, extra_secrets),
                 kind: node.kind.as_str().to_owned(),
-                title: safe_single(&node.title),
-                body: safe_multi(&node.body),
-                tags: node.tags.iter().map(|t| safe_single(t)).collect(),
-                path: node.path.as_deref().map(safe_single),
-                commit_sha: node.commit_sha.as_deref().map(safe_single),
+                title: safe_single(&node.title, extra_secrets),
+                body: safe_multi(&node.body, extra_secrets),
+                tags: node
+                    .tags
+                    .iter()
+                    .map(|t| safe_single(t, extra_secrets))
+                    .collect(),
+                path: node.path.as_deref().map(|p| safe_single(p, extra_secrets)),
+                commit_sha: node
+                    .commit_sha
+                    .as_deref()
+                    .map(|s| safe_single(s, extra_secrets)),
                 stale: stale.contains(&node.id),
                 superseded: superseded.contains(&node.id),
             })
@@ -178,10 +196,13 @@ pub fn export_json(
         edges: edges
             .into_iter()
             .map(|edge| ExportedEdge {
-                from: safe_single(&edge.from),
+                from: safe_single(&edge.from, extra_secrets),
                 kind: edge.kind.as_str().to_owned(),
-                to: safe_single(&edge.to),
-                content_hash: edge.content_hash.as_deref().map(safe_single),
+                to: safe_single(&edge.to, extra_secrets),
+                content_hash: edge
+                    .content_hash
+                    .as_deref()
+                    .map(|h| safe_single(h, extra_secrets)),
             })
             .collect(),
     };

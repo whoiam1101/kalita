@@ -5,6 +5,7 @@
  */
 mod fs_ops;
 mod jsonl;
+mod lock;
 mod write;
 
 pub use fs_ops::validate_shard_name;
@@ -19,14 +20,16 @@ use crate::{
     },
 };
 use fs_ops::{
-    MemoryLock, ensure_child_dir_0700, fsync_dir, list_shard_names, open_child_dir_ro,
-    open_project_root, open_regular_ro, unlink_entry, write_atomic_0600,
+    ensure_child_dir_0700, fsync_dir, list_shard_names, open_child_dir_ro, open_project_root,
+    open_regular_ro, unlink_entry, write_atomic_0600,
 };
 use jsonl::read_jsonl_events;
+use lock::{MAX_LOCK_ATTEMPTS, MemoryLock, is_unlocked_dir_stable};
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
+    io,
     path::{Path, PathBuf},
 };
 use write::{
@@ -35,8 +38,8 @@ use write::{
     try_read_valid_index, write_index_atomic,
 };
 
-const KALITA_DIR: &str = ".kalita";
-const MEMORY_DIR: &str = "memory";
+pub(super) const KALITA_DIR: &str = ".kalita";
+pub(super) const MEMORY_DIR: &str = "memory";
 const EVENTS_DIR: &str = "events";
 const CACHE_DIR: &str = "cache";
 const SNAPSHOT_FILE: &str = "snapshot.jsonl";
@@ -97,7 +100,7 @@ struct FoldedStore {
     graph: Graph,
     manifest_sha256: String,
     shard_names: Vec<String>,
-    memory_exists: bool,
+    shard_vanished: bool,
 }
 
 /// Handle to `<project_root>/.kalita/memory/` and `.kalita/cache/memory.idx`.
@@ -150,7 +153,7 @@ impl MemoryStore {
     /// trailing line in an event shard (`kill -9` resilience) and refuses symlinks.
     pub fn load(&self) -> Result<Graph, MemoryError> {
         let root_fd = open_project_root(&self.project_root)?;
-        let (folded, _shared_lock) = load_folded_from_root_locked(root_fd.as_fd())?;
+        let (folded, _shared_lock, _memory_fd) = load_folded_from_root_locked(root_fd.as_fd())?;
         Ok(folded.graph)
     }
 
@@ -164,37 +167,46 @@ impl MemoryStore {
     /// `.kalita/cache/memory.idx`.
     pub fn load_indexed(&self) -> Result<(Graph, MemoryIndex), MemoryError> {
         let root_fd = open_project_root(&self.project_root)?;
-        let (folded, _shared_lock) = load_folded_from_root_locked(root_fd.as_fd())?;
+        for _ in 0..MAX_LOCK_ATTEMPTS {
+            let (folded, shared_lock, memory_fd) = load_folded_from_root_locked(root_fd.as_fd())?;
 
-        if let Some(kalita_fd) = open_child_dir_ro(root_fd.as_fd(), KALITA_DIR, ".kalita")?
-            && let Some(cache_fd) =
-                open_child_dir_ro(kalita_fd.as_fd(), CACHE_DIR, ".kalita/cache")?
-            && let Some((idx_fd, perms)) =
-                open_regular_ro(cache_fd.as_fd(), INDEX_FILE, ".kalita/cache/memory.idx")?
-            && perms == 0o600
-            && let Some(cached) = try_read_valid_index(idx_fd, &folded.manifest_sha256)
-        {
-            return Ok((folded.graph, cached));
-        }
+            if let Some(kalita_fd) = open_child_dir_ro(root_fd.as_fd(), KALITA_DIR, ".kalita")?
+                && let Some(cache_fd) =
+                    open_child_dir_ro(kalita_fd.as_fd(), CACHE_DIR, ".kalita/cache")?
+                && let Some((idx_fd, perms)) =
+                    open_regular_ro(cache_fd.as_fd(), INDEX_FILE, ".kalita/cache/memory.idx")?
+                && perms == 0o600
+                && let Some(cached) = try_read_valid_index(idx_fd, &folded.manifest_sha256)
+            {
+                return Ok((folded.graph, cached));
+            }
 
-        let index = MemoryIndex::build(&folded.graph, folded.manifest_sha256);
-        if folded.memory_exists {
-            let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), KALITA_DIR, ".kalita")?;
-            let cache_fd = ensure_child_dir_0700(kalita_fd.as_fd(), CACHE_DIR, ".kalita/cache")?;
-            write_index_atomic(cache_fd.as_fd(), &index)?;
+            let index = MemoryIndex::build(&folded.graph, folded.manifest_sha256);
+            if let Some(mem_fd) = memory_fd {
+                if shared_lock.is_none()
+                    && !is_unlocked_dir_stable(root_fd.as_fd(), mem_fd.as_fd())?
+                {
+                    continue;
+                }
+                let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), KALITA_DIR, ".kalita")?;
+                let cache_fd =
+                    ensure_child_dir_0700(kalita_fd.as_fd(), CACHE_DIR, ".kalita/cache")?;
+                write_index_atomic(cache_fd.as_fd(), &index)?;
+            }
+            return Ok((folded.graph, index));
         }
-        Ok((folded.graph, index))
+        Err(MemoryError::Io(io::Error::other(
+            "failed to stabilize memory index read after retries",
+        )))
     }
 
     /// Compact `snapshot.jsonl` and all event shards into an atomic `snapshot.jsonl`,
     /// remove compacted shards in durable lexicographical order, and rebuild `.kalita/cache/memory.idx`.
     pub fn compact(&self) -> Result<CompactStats, MemoryError> {
         let root_fd = open_project_root(&self.project_root)?;
-        let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), KALITA_DIR, ".kalita")?;
-        let memory_fd = ensure_child_dir_0700(kalita_fd.as_fd(), MEMORY_DIR, ".kalita/memory")?;
+        let (_lock, memory_fd) = MemoryLock::acquire_from_root(root_fd.as_fd(), true)?;
         let events_fd =
             ensure_child_dir_0700(memory_fd.as_fd(), EVENTS_DIR, ".kalita/memory/events")?;
-        let _lock = MemoryLock::acquire(memory_fd.as_fd())?;
 
         let folded = load_folded_from_memory(memory_fd.as_fd(), Some(events_fd.as_fd()))?;
         let snapshot_bytes = serialize_snapshot(&folded.graph)?;
@@ -215,6 +227,7 @@ impl MemoryStore {
 
         let new_manifest = compute_manifest_from_snapshot(&snapshot_bytes);
         let index = MemoryIndex::build(&folded.graph, new_manifest);
+        let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), KALITA_DIR, ".kalita")?;
         let cache_fd = ensure_child_dir_0700(kalita_fd.as_fd(), CACHE_DIR, ".kalita/cache")?;
         write_index_atomic(cache_fd.as_fd(), &index)?;
 
@@ -397,29 +410,32 @@ impl MemoryStore {
 
     fn open_write_dirs(&self) -> Result<(OwnedFd, OwnedFd, OwnedFd, MemoryLock), MemoryError> {
         let root_fd = open_project_root(&self.project_root)?;
-        let kalita_fd = ensure_child_dir_0700(root_fd.as_fd(), KALITA_DIR, ".kalita")?;
-        let memory_fd = ensure_child_dir_0700(kalita_fd.as_fd(), MEMORY_DIR, ".kalita/memory")?;
+        let (lock, memory_fd) = MemoryLock::acquire_from_root(root_fd.as_fd(), true)?;
         let events_fd =
             ensure_child_dir_0700(memory_fd.as_fd(), EVENTS_DIR, ".kalita/memory/events")?;
-        let lock = MemoryLock::acquire(memory_fd.as_fd())?;
         Ok((root_fd, memory_fd, events_fd, lock))
     }
 }
 
 fn load_folded_from_root_locked(
     root_fd: BorrowedFd<'_>,
-) -> Result<(FoldedStore, Option<MemoryLock>), MemoryError> {
-    let Some(kalita_fd) = open_child_dir_ro(root_fd, KALITA_DIR, ".kalita")? else {
-        return Ok((empty_folded(), None));
-    };
-    let Some(memory_fd) = open_child_dir_ro(kalita_fd.as_fd(), MEMORY_DIR, ".kalita/memory")?
-    else {
-        return Ok((empty_folded(), None));
-    };
-    let shared_lock = MemoryLock::acquire_shared_if_exists(memory_fd.as_fd())?;
-    let events_fd = open_child_dir_ro(memory_fd.as_fd(), EVENTS_DIR, ".kalita/memory/events")?;
-    let folded = load_folded_from_memory(memory_fd.as_fd(), events_fd.as_ref().map(AsFd::as_fd))?;
-    Ok((folded, shared_lock))
+) -> Result<(FoldedStore, Option<MemoryLock>, Option<OwnedFd>), MemoryError> {
+    for _ in 0..MAX_LOCK_ATTEMPTS {
+        let Some((shared_lock, memory_fd)) = MemoryLock::acquire_shared_verified(root_fd)? else {
+            return Ok((empty_folded(), None, None));
+        };
+        let events_fd = open_child_dir_ro(memory_fd.as_fd(), EVENTS_DIR, ".kalita/memory/events")?;
+        let folded =
+            load_folded_from_memory(memory_fd.as_fd(), events_fd.as_ref().map(AsFd::as_fd))?;
+        if shared_lock.is_some()
+            || (!folded.shard_vanished && is_unlocked_dir_stable(root_fd, memory_fd.as_fd())?)
+        {
+            return Ok((folded, shared_lock, Some(memory_fd)));
+        }
+    }
+    Err(MemoryError::Io(io::Error::other(
+        "failed to obtain consistent memory snapshot after retries",
+    )))
 }
 
 fn empty_folded() -> FoldedStore {
@@ -429,7 +445,7 @@ fn empty_folded() -> FoldedStore {
         graph: Graph::new(),
         manifest_sha256: encode_hex(&hasher.finalize()),
         shard_names: Vec::new(),
-        memory_exists: false,
+        shard_vanished: false,
     }
 }
 
@@ -452,11 +468,13 @@ fn load_folded_from_memory(
     }
 
     let mut shard_names = Vec::new();
+    let mut shard_vanished = false;
     if let Some(efd) = events_fd {
         shard_names = list_shard_names(efd)?;
         for name in &shard_names {
             let label = format!(".kalita/memory/events/{name}");
             let Some((shard_fd, _)) = open_regular_ro(efd, name, &label)? else {
+                shard_vanished = true;
                 continue;
             };
             let file = File::from(shard_fd);
@@ -473,6 +491,6 @@ fn load_folded_from_memory(
         graph: Graph::from_events(events),
         manifest_sha256: encode_hex(&manifest.finalize()),
         shard_names,
-        memory_exists: true,
+        shard_vanished,
     })
 }

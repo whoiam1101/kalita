@@ -2,6 +2,7 @@
  * Error types for `kalita-memory` schema validation, sharded storage,
  * security checks, and graph queries.
  */
+use kalita_core::sanitize::sanitize_single_line;
 use std::{error::Error, fmt, io};
 
 /// Errors returned by `kalita-memory` storage, validation, and query operations.
@@ -45,10 +46,19 @@ impl fmt::Display for MemoryError {
                 max_bytes,
             } => write!(
                 f,
-                "memory node '{id}' is {size} bytes, exceeding cap of {max_bytes} bytes"
+                "memory node '{}' is {size} bytes, exceeding cap of {max_bytes} bytes",
+                sanitize_single_line(id)
             ),
-            Self::InvalidInput(msg) => write!(f, "invalid memory input: {msg}"),
-            Self::NotFound(target) => write!(f, "memory target not found: {target}"),
+            Self::InvalidInput(msg) => {
+                write!(f, "invalid memory input: {}", sanitize_single_line(msg))
+            }
+            Self::NotFound(target) => {
+                write!(
+                    f,
+                    "memory target not found: {}",
+                    sanitize_single_line(target)
+                )
+            }
             Self::UnsupportedSchema {
                 file,
                 line,
@@ -56,12 +66,22 @@ impl fmt::Display for MemoryError {
                 max,
             } => write!(
                 f,
-                "unsupported memory schema version {found} (max {max}) in {file} at line {line}"
+                "unsupported memory schema version {found} (max {max}) in {} at line {line}",
+                sanitize_single_line(file)
             ),
-            Self::CorruptShard { file, line, reason } => {
-                write!(f, "corrupt memory file {file} at line {line}: {reason}")
+            Self::CorruptShard { file, line, reason } => write!(
+                f,
+                "corrupt memory file {} at line {line}: {}",
+                sanitize_single_line(file),
+                sanitize_single_line(reason)
+            ),
+            Self::SecurityViolation(msg) => {
+                write!(
+                    f,
+                    "memory security violation: {}",
+                    sanitize_single_line(msg)
+                )
             }
-            Self::SecurityViolation(msg) => write!(f, "memory security violation: {msg}"),
             Self::Io(err) => write!(f, "memory I/O error: {err}"),
         }
     }

@@ -5,16 +5,21 @@
  */
 use kalita_memory::{
     AddNodeInput, AnchorInput, EdgeKind, EpisodeInput, MemoryError, MemoryStore, NodeKind,
-    commit_node_id, file_node_id, validate_anchor_path,
+    commit_node_id, file_node_id, generate_node_id, validate_anchor_path,
+};
+use rustix::{
+    fd::AsFd,
+    fs::{FlockOperation, flock},
 };
 use std::{
     error::Error,
-    fs,
+    fs::{self, OpenOptions},
     sync::{
-        Arc,
+        Arc, Barrier,
         atomic::{AtomicBool, Ordering},
     },
     thread,
+    time::Duration,
 };
 use tempfile::tempdir;
 
@@ -131,6 +136,8 @@ fn lexical_anchor_path_validation_rejects_unsafe_paths_on_write_and_fold() -> Te
         "src/../escape.rs",
         ".kalita",
         ".kalita/memory/events/a.jsonl",
+        ".KALITA/config.toml",
+        ".Kalita/memory/events/a.jsonl",
     ];
     for bad in invalid_paths {
         assert!(
@@ -147,6 +154,7 @@ fn lexical_anchor_path_validation_rejects_unsafe_paths_on_write_and_fold() -> Te
     // Rejected via add_node and link_file_anchor (including whitespace-padded and File with path: None).
     for bad in [
         ".kalita/config.toml",
+        ".KALITA/config.toml",
         "../outside.rs",
         " .kalita/config.toml",
         " ../etc/passwd",
@@ -313,6 +321,32 @@ fn canonical_file_commit_ids_and_non_clobbering_anchors() -> TestResult {
 }
 
 #[test]
+fn episode_id_is_derived_after_redaction() -> TestResult {
+    let tmp = tempdir()?;
+    let store = MemoryStore::new(tmp.path());
+    let ep_secret = "ep-extra-secret-999".to_owned();
+    let redacted_ep = store.record_episode(
+        "s.jsonl",
+        EpisodeInput {
+            id: None,
+            title: format!("turn {ep_secret}"),
+            body: format!("body {ep_secret}"),
+            tags: Vec::new(),
+            files: Vec::new(),
+            commits: Vec::new(),
+            produced_node_ids: Vec::new(),
+            now_ms: 400,
+        },
+        &[ep_secret],
+    )?;
+    assert_eq!(
+        redacted_ep.id,
+        generate_node_id(NodeKind::Episode, "turn [REDACTED]", "body [REDACTED]", 400)
+    );
+    Ok(())
+}
+
+#[test]
 fn link_file_anchor_creates_missing_file_and_rejects_missing_source() -> TestResult {
     let tmp = tempdir()?;
     let store = MemoryStore::new(tmp.path());
@@ -346,5 +380,115 @@ fn link_file_anchor_creates_missing_file_and_rejects_missing_source() -> TestRes
     assert_eq!(edge.to, file_node_id("src/new.rs"));
     let graph = store.load()?;
     assert!(graph.node(&file_node_id("src/new.rs")).is_some());
+    Ok(())
+}
+
+#[test]
+fn unlocked_reader_without_lock_file_survives_concurrent_compaction() -> TestResult {
+    for round in 0..8 {
+        let tmp = tempdir()?;
+        let store = Arc::new(MemoryStore::new(tmp.path()));
+        let events_dir = store.events_dir();
+        fs::create_dir_all(&events_dir)?;
+        // Seed tracked shards directly with NO `memory.lock` (freshly cloned repo).
+        for i in 0..6 {
+            let line = format!(
+                "{{\"schema\":1,\"op\":\"upsert_node\",\"node\":{{\"id\":\"seed-{i}\",\"kind\":\"decision\",\"title\":\"seed-{i}\",\"body\":\"r{round}\"}}}}\n"
+            );
+            fs::write(events_dir.join(format!("shard_{i:02}.jsonl")), line)?;
+        }
+        assert!(!store.memory_dir().join("memory.lock").exists());
+
+        let barrier = Arc::new(Barrier::new(3));
+        let mut readers = Vec::new();
+        for use_indexed in [false, true] {
+            let s = Arc::clone(&store);
+            let b = Arc::clone(&barrier);
+            readers.push(thread::spawn(move || -> Result<(), String> {
+                b.wait();
+                for _ in 0..10 {
+                    let count = if use_indexed {
+                        let (g, idx) = s.load_indexed().map_err(|e| e.to_string())?;
+                        if idx.doc_count != g.nodes().len() {
+                            return Err(format!(
+                                "idx mismatch: {} != {}",
+                                idx.doc_count,
+                                g.nodes().len()
+                            ));
+                        }
+                        g.nodes().len()
+                    } else {
+                        s.load().map_err(|e| e.to_string())?.nodes().len()
+                    };
+                    if count != 6 {
+                        return Err(format!("observed regressed count {count} != 6"));
+                    }
+                }
+                Ok(())
+            }));
+        }
+
+        barrier.wait();
+        let stats = store.compact()?;
+        assert_eq!(stats.nodes, 6);
+
+        for handle in readers {
+            handle
+                .join()
+                .map_err(|_| "reader panicked")?
+                .map_err(|e| -> Box<dyn Error> { e.into() })?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn writer_re_verifies_lock_inode_when_memory_lock_is_unlinked_and_replaced() -> TestResult {
+    let tmp = tempdir()?;
+    let store = Arc::new(MemoryStore::new(tmp.path()));
+    store.add_node("s.jsonl", make_decision("d0", "init", 100), &[])?;
+
+    let lock_path = store.memory_dir().join("memory.lock");
+    let old_lock = OpenOptions::new().read(true).write(true).open(&lock_path)?;
+    flock(old_lock.as_fd(), FlockOperation::LockExclusive)?;
+
+    let writer_done = Arc::new(AtomicBool::new(false));
+    let s_w = Arc::clone(&store);
+    let done_w = Arc::clone(&writer_done);
+    let writer = thread::spawn(move || -> Result<(), String> {
+        s_w.add_node("s.jsonl", make_decision("d1", "after-replace", 200), &[])
+            .map_err(|e| e.to_string())?;
+        done_w.store(true, Ordering::Release);
+        Ok(())
+    });
+
+    // Give the writer time to open the old `memory.lock` and block in `flock`.
+    thread::sleep(Duration::from_millis(40));
+    assert!(!writer_done.load(Ordering::Acquire));
+
+    // Unlink old `memory.lock`, create a new inode, lock the NEW inode, then drop the old lock.
+    fs::remove_file(&lock_path)?;
+    let new_lock = OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    flock(new_lock.as_fd(), FlockOperation::LockExclusive)?;
+    drop(old_lock);
+
+    // Writer must detect the inode mismatch and block on the new live `memory.lock`.
+    thread::sleep(Duration::from_millis(60));
+    assert!(
+        !writer_done.load(Ordering::Acquire),
+        "writer bypassed replaced live memory.lock"
+    );
+
+    drop(new_lock);
+    writer
+        .join()
+        .map_err(|_| "writer panicked")?
+        .map_err(|e| -> Box<dyn Error> { e.into() })?;
+    assert!(writer_done.load(Ordering::Acquire));
+    assert!(store.load()?.node("d1").is_some());
     Ok(())
 }
