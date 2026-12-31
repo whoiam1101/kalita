@@ -67,18 +67,23 @@ impl From<io::Error> for JournalError {
 }
 
 /// Exclusive advisory `flock` on `sessions/<id>/session.lock`.
-///
-/// Kept inside `Journal` so the WAL cannot be opened or written without holding the lock.
-/// Dropping the owned descriptor (or killing the process with `SIGKILL`) releases the lock.
 struct SessionLock {
-    _fd: OwnedFd,
+    fd: OwnedFd,
+}
+
+impl Drop for SessionLock {
+    fn drop(&mut self) {
+        // Explicitly unlock before closing so a concurrent `fork()` -> `exec()`
+        // in another thread cannot briefly pin the flock via an inherited FD.
+        let _ = retry_on_intr(|| flock(self.fd.as_fd(), FlockOperation::Unlock));
+    }
 }
 
 impl SessionLock {
     fn acquire(session_fd: BorrowedFd<'_>) -> Result<Self, JournalError> {
         let (fd, _) = open_regular_rw_0600(session_fd, LOCK_FILE)?;
         match retry_on_intr(|| flock(fd.as_fd(), FlockOperation::NonBlockingLockExclusive)) {
-            Ok(()) => Ok(Self { _fd: fd }),
+            Ok(()) => Ok(Self { fd }),
             Err(err) if err == Errno::WOULDBLOCK || err == Errno::AGAIN => {
                 Err(JournalError::Locked)
             }
@@ -416,19 +421,14 @@ mod tests {
     use tempfile::{tempdir, tempfile};
 
     #[test]
-    fn append_enforces_line_size_cap_symmetrically_without_mutating_state()
-    -> Result<(), Box<dyn Error>> {
+    fn append_enforces_line_size_cap() -> Result<(), Box<dyn Error>> {
         let dir = tempdir()?;
         let layout = SessionLayout::prepare(dir.path(), "append_cap")?;
         let mut journal = Journal::open(&layout)?.journal;
         let records = [Record::Cancel];
         let canonical = serde_json::to_string(&records)?;
-        let exact_len = PREFIX_PREV.len()
-            + HASH_HEX_LEN * 2
-            + MID_HASH.len()
-            + MID_RECORDS.len()
-            + canonical.len()
-            + 2;
+        let overhead = PREFIX_PREV.len() + HASH_HEX_LEN * 2 + MID_HASH.len() + MID_RECORDS.len();
+        let exact_len = overhead + canonical.len() + 2;
 
         let err = journal
             .append_with_limit(&records, exact_len - 1)
@@ -470,30 +470,27 @@ mod tests {
         file.write_all(line.as_bytes())?;
         file.seek(SeekFrom::Start(0))?;
 
-        // Exact line-length boundary succeeds.
         let ok = replay_journal_with_limit(&file, line.len())?;
         assert_eq!(ok.records, vec![Record::Cancel]);
         assert!(!ok.truncated_tail);
-
-        // One byte smaller fails closed with Corrupt on line 1.
         file.seek(SeekFrom::Start(0))?;
         let err = replay_journal_with_limit(&file, line.len() - 1)
             .err()
             .ok_or("expected Corrupt")?;
-        assert!(
-            matches!(err, JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size"))
-        );
-
-        // Oversized non-newline-terminated blob fails closed rather than truncating.
+        assert!(matches!(
+            err,
+            JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size")
+        ));
         let mut blob_file = tempfile()?;
         blob_file.write_all(&vec![b'x'; 512])?;
         blob_file.seek(SeekFrom::Start(0))?;
         let blob_err = replay_journal_with_limit(&blob_file, 128)
             .err()
             .ok_or("expected Corrupt")?;
-        assert!(
-            matches!(blob_err, JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size"))
-        );
+        assert!(matches!(
+            blob_err,
+            JournalError::Corrupt { line: 1, ref reason } if reason.contains("exceeds maximum size")
+        ));
         Ok(())
     }
 }
