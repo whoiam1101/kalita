@@ -43,31 +43,67 @@ fn assert_direct_child_reaped(pid: Pid) {
 
 /// Background descendant must no longer be executing.
 ///
-/// In containers whose PID 1 does not reap reparented grandchildren, a killed
-/// descendant may remain in `/proc/<pid>/status` as `State: Z (zombie)` with
-/// `PPid` != our process ID.
+/// Reparented grandchildren killed by `SIGKILL` may briefly remain as zombies
+/// while PID 1 (`launchd` on macOS or container init on Linux) reaps them.
 fn assert_descendant_terminated(pid: Pid) {
-    if matches!(test_kill_process(pid), Err(Errno::SRCH)) {
-        return;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let status_path = format!("/proc/{}/status", pid.as_raw_nonzero());
-        if let Ok(status) = fs::read_to_string(status_path) {
-            let is_zombie = status
-                .lines()
-                .any(|line| line.starts_with("State:") && line.contains("\tZ"));
-            let my_pid = std::process::id().to_string();
-            let owned_by_us = status
-                .lines()
-                .find_map(|line| line.strip_prefix("PPid:"))
-                .is_some_and(|ppid| ppid.trim() == my_pid);
-            if is_zombie && !owned_by_us {
-                return;
-            }
+    let settle_deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+        if matches!(test_kill_process(pid), Err(Errno::SRCH)) {
+            return;
         }
+        if is_reparented_zombie(pid) {
+            return;
+        }
+        if Instant::now() >= settle_deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
     panic!("expected descendant {pid:?} to be terminated after Executor::run returned");
+}
+
+#[cfg(target_os = "linux")]
+fn is_reparented_zombie(pid: Pid) -> bool {
+    let status_path = format!("/proc/{}/status", pid.as_raw_nonzero());
+    let Ok(status) = fs::read_to_string(status_path) else {
+        return false;
+    };
+    let is_zombie = status
+        .lines()
+        .any(|line| line.starts_with("State:") && line.contains("\tZ"));
+    let my_pid = std::process::id().to_string();
+    let owned_by_us = status
+        .lines()
+        .find_map(|line| line.strip_prefix("PPid:"))
+        .is_some_and(|ppid| ppid.trim() == my_pid);
+    is_zombie && !owned_by_us
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_reparented_zombie(pid: Pid) -> bool {
+    let Ok(out) = std::process::Command::new("ps")
+        .args([
+            "-o",
+            "state=,ppid=",
+            "-p",
+            &pid.as_raw_nonzero().to_string(),
+        ])
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text.split_whitespace();
+    let Some(state) = parts.next() else {
+        return false;
+    };
+    let Some(ppid) = parts.next() else {
+        return false;
+    };
+    state.starts_with('Z') && ppid != std::process::id().to_string()
 }
 
 #[test]

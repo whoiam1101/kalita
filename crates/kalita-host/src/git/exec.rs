@@ -322,30 +322,46 @@ mod tests {
         // Direct child must be reaped (ESRCH).
         assert_eq!(test_kill_process(leader_pid), Err(Errno::SRCH));
 
-        // Background descendant must be terminated (ESRCH or reparented zombie in container).
-        let dead = match test_kill_process(bg_pid) {
-            Err(Errno::SRCH) => true,
-            Ok(()) => {
-                #[cfg(target_os = "linux")]
-                {
-                    fs::read_to_string(format!("/proc/{}/status", bg_pid.as_raw_nonzero()))
-                        .is_ok_and(|s| {
-                            s.lines()
-                                .any(|l| l.starts_with("State:") && l.contains("\tZ"))
-                        })
-                }
-                #[cfg(not(target_os = "linux"))]
-                {
-                    false
-                }
-            }
-            Err(_) => false,
-        };
+        // Background descendant must be terminated (ESRCH or reparented zombie).
         assert!(
-            dead,
+            descendant_terminated(bg_pid),
             "background descendant {bg_pid:?} survived timeout teardown"
         );
         Ok(())
+    }
+
+    fn descendant_terminated(pid: Pid) -> bool {
+        let settle_deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            match test_kill_process(pid) {
+                Err(Errno::SRCH) => return true,
+                Ok(()) => {
+                    #[cfg(target_os = "linux")]
+                    let zombie =
+                        fs::read_to_string(format!("/proc/{}/status", pid.as_raw_nonzero()))
+                            .is_ok_and(|s| {
+                                s.lines()
+                                    .any(|l| l.starts_with("State:") && l.contains("\tZ"))
+                            });
+                    #[cfg(not(target_os = "linux"))]
+                    let zombie = Command::new("ps")
+                        .args(["-o", "state=", "-p", &pid.as_raw_nonzero().to_string()])
+                        .output()
+                        .is_ok_and(|o| {
+                            o.status.success()
+                                && String::from_utf8_lossy(&o.stdout).trim().starts_with('Z')
+                        });
+                    if zombie {
+                        return true;
+                    }
+                }
+                Err(_) => return false,
+            }
+            if Instant::now() >= settle_deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
