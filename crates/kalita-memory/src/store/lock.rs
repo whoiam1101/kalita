@@ -21,7 +21,15 @@ const LOCK_FILE: &str = "memory.lock";
 /// Advisory `flock` guard (exclusive for writes/compaction, shared for reads)
 /// verified against the live `.kalita/memory/memory.lock` directory entry.
 pub(crate) struct MemoryLock {
-    _fd: OwnedFd,
+    fd: OwnedFd,
+}
+
+impl Drop for MemoryLock {
+    fn drop(&mut self) {
+        // Explicitly unlock before closing so a concurrent `fork()` -> `exec()`
+        // in another thread cannot briefly pin the flock via an inherited FD.
+        let _ = retry_on_intr(|| flock(self.fd.as_fd(), FlockOperation::Unlock));
+    }
 }
 
 impl MemoryLock {
@@ -101,7 +109,7 @@ impl MemoryLock {
                     FileType::RegularFile,
                 )?
             {
-                return Ok((Self { _fd: lock_fd }, memory_fd));
+                return Ok((Self { fd: lock_fd }, memory_fd));
             }
         }
 
@@ -152,7 +160,7 @@ impl MemoryLock {
                     FileType::RegularFile,
                 )?
             {
-                return Ok(Some((Some(Self { _fd: lock_fd }), memory_fd)));
+                return Ok(Some((Some(Self { fd: lock_fd }), memory_fd)));
             }
         }
 
