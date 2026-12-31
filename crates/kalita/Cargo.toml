@@ -12,6 +12,7 @@ kalita-core = { path = "../kalita-core" }
 kalita-host = { path = "../kalita-host" }
 kalita-memory = { path = "../kalita-memory" }
 kalita-provider = { path = "../kalita-provider" }
+kalita-tui = { path = "../kalita-tui" }
 rustix.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }

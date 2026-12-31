@@ -13,6 +13,7 @@ mod mem_session;
 mod run;
 mod session_fs;
 mod signal;
+mod tui_run;
 mod ui;
 
 use std::{

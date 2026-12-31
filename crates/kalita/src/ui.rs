@@ -1,14 +1,14 @@
 /*!
  * Stream separation, terminal sanitization, deterministic exit codes, event
  * observation, poll-bounded cancellable line reading, and interactive TTY
- * prompts for trust and manual approval.
+ * trust confirmation for CLI subcommands.
  */
 use kalita_core::{
     Record, RunStatus, Stop,
-    ports::{Cancel, Event},
-    sanitize::{HIDDEN_CHARS_WARNING, sanitize_multi_line, sanitize_single_line},
+    ports::Event,
+    sanitize::{sanitize_multi_line, sanitize_single_line},
 };
-use kalita_host::{ApprovalDecision, ApprovalRequest, Approver, TrustDecision, UnfamiliarKalita};
+use kalita_host::{TrustDecision, UnfamiliarKalita};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fd::{AsFd, BorrowedFd},
@@ -42,7 +42,7 @@ pub enum LineRead {
     Cancelled,
     TooLong,
     InvalidUtf8,
-    Io(io::Error),
+    Io,
 }
 
 /// Read one `\n`-terminated UTF-8 line up to `max_bytes` from `fd`, polling in
@@ -65,16 +65,13 @@ pub fn read_line_bounded(
             Ok(_) => {
                 let revents = fds[0].revents();
                 if revents.contains(PollFlags::NVAL) {
-                    return LineRead::Io(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "invalid input descriptor",
-                    ));
+                    return LineRead::Io;
                 }
                 if !revents.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
                     continue;
                 }
             }
-            Err(err) => return LineRead::Io(err.into()),
+            Err(_) => return LineRead::Io,
         }
 
         if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
@@ -98,7 +95,7 @@ pub fn read_line_bounded(
                 buf.push(byte[0]);
             }
             Err(Errno::INTR | Errno::AGAIN) => {}
-            Err(err) => return LineRead::Io(err.into()),
+            Err(_) => return LineRead::Io,
         }
     }
 }
@@ -194,68 +191,7 @@ fn prompt_trust_with_io(
         | LineRead::Cancelled
         | LineRead::TooLong
         | LineRead::InvalidUtf8
-        | LineRead::Io(_) => TrustDecision::Abort,
-    }
-}
-
-/// Interactive TTY manual command approver implementing [`Approver`].
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TtyApprover;
-
-impl TtyApprover {
-    fn approve_with_io(
-        req: &ApprovalRequest,
-        cancel: &Cancel,
-        in_fd: BorrowedFd<'_>,
-        err: &mut impl Write,
-    ) -> ApprovalDecision {
-        if cancel.load(Ordering::Acquire) {
-            return ApprovalDecision::Deny("interrupted".to_owned());
-        }
-
-        if req.hidden_chars {
-            let _ = writeln!(
-                err,
-                "[manual approval] {HIDDEN_CHARS_WARNING} command (timeout {}s):",
-                req.timeout.as_secs()
-            );
-        } else {
-            let _ = writeln!(
-                err,
-                "[manual approval] command (timeout {}s):",
-                req.timeout.as_secs()
-            );
-        }
-        let _ = writeln!(err, "{}", req.display_command);
-        let _ = write!(err, "Allow command? [y/N]: ");
-        let _ = err.flush();
-
-        match read_line_bounded(in_fd, MAX_PROMPT_LINE_BYTES, Some(cancel.as_ref())) {
-            LineRead::Line(line) => {
-                if cancel.load(Ordering::Acquire) {
-                    return ApprovalDecision::Deny("interrupted".to_owned());
-                }
-                match line.trim().to_ascii_lowercase().as_str() {
-                    "y" | "yes" => ApprovalDecision::Allow,
-                    _ => ApprovalDecision::Deny("denied by operator".to_owned()),
-                }
-            }
-            LineRead::Cancelled => ApprovalDecision::Deny("interrupted".to_owned()),
-            LineRead::TooLong => {
-                ApprovalDecision::Deny("approval input exceeded maximum length".to_owned())
-            }
-            LineRead::Eof | LineRead::InvalidUtf8 | LineRead::Io(_) => {
-                ApprovalDecision::Deny("denied by operator".to_owned())
-            }
-        }
-    }
-}
-
-impl Approver for TtyApprover {
-    fn approve(&self, req: &ApprovalRequest, cancel: &Cancel) -> ApprovalDecision {
-        let mut stderr = io::stderr().lock();
-        let stdin = io::stdin();
-        Self::approve_with_io(req, cancel, stdin.as_fd(), &mut stderr)
+        | LineRead::Io => TrustDecision::Abort,
     }
 }
 

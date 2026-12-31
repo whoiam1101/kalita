@@ -750,6 +750,7 @@ dependencies = [
  "kalita-host",
  "kalita-memory",
  "kalita-provider",
+ "kalita-tui",
  "rustix",
  "serde_json",
  "tempfile",

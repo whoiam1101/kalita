@@ -24,18 +24,17 @@ use std::{
     sync::Arc,
 };
 
-/// Maximum stdin prompt size read in headless or interactive REPL mode (16 MiB).
+/// Maximum stdin prompt size read in headless mode (16 MiB).
 pub(super) const MAX_STDIN_PROMPT_BYTES: usize = 16 * 1024 * 1024;
 
-pub(super) struct EffectiveConfig {
-    pub(super) resolved: ResolvedConfig,
-    pub(super) mode: ApprovalMode,
+pub(crate) struct EffectiveConfig {
+    pub(crate) resolved: ResolvedConfig,
+    pub(crate) mode: ApprovalMode,
 }
 
 pub(super) fn establish_fresh_kalita(
     project_root: &Path,
     trust_store: &TrustStore,
-    can_prompt: bool,
     opts: &RunOptions,
     cfg: &mut EffectiveConfig,
 ) -> Result<(), u8> {
@@ -49,8 +48,8 @@ pub(super) fn establish_fresh_kalita(
             Ok(())
         }
         Ok(FreshKalitaOutcome::AlreadyExists) => {
-            // Concurrent `.kalita/` creation race: re-run trust gate and reload project config.
-            let (_, rechecked) = enforce_trust(project_root, can_prompt)?;
+            // Concurrent `.kalita/` creation race: fail closed in headless mode.
+            let (_, rechecked) = enforce_trust(project_root, false)?;
             if rechecked == TrustOutcome::Fresh {
                 ui::write_error("project '.kalita/' directory changed concurrently during startup");
                 return Err(EXIT_ERROR);
@@ -68,7 +67,7 @@ pub(super) fn establish_fresh_kalita(
     }
 }
 
-pub(super) fn load_and_resolve_config(
+pub(crate) fn load_and_resolve_config(
     project_root: &Path,
     opts: &RunOptions,
     allow_project_config: bool,
@@ -132,7 +131,7 @@ fn read_bounded_stdin() -> Result<Option<String>, String> {
     Ok((!text.trim().is_empty()).then_some(text))
 }
 
-pub(super) fn reserve_session_id(project_root: &Path, arg: SessionArg) -> Result<String, String> {
+pub(crate) fn reserve_session_id(project_root: &Path, arg: SessionArg) -> Result<String, String> {
     match arg {
         SessionArg::Resume(id) => Ok(id),
         SessionArg::New(id) => {
@@ -143,7 +142,7 @@ pub(super) fn reserve_session_id(project_root: &Path, arg: SessionArg) -> Result
     }
 }
 
-pub(super) fn build_format(kind: FormatKind) -> Arc<dyn Format> {
+pub(crate) fn build_format(kind: FormatKind) -> Arc<dyn Format> {
     match kind {
         FormatKind::Anthropic => Arc::new(AnthropicFormat),
         FormatKind::Responses => Arc::new(ResponsesFormat),
@@ -151,7 +150,7 @@ pub(super) fn build_format(kind: FormatKind) -> Arc<dyn Format> {
     }
 }
 
-pub(super) fn build_endpoint(ep: &EndpointConfig, format: Arc<dyn Format>) -> Endpoint {
+pub(crate) fn build_endpoint(ep: &EndpointConfig, format: Arc<dyn Format>) -> Endpoint {
     Endpoint {
         format,
         base_url: ep.base_url.clone(),

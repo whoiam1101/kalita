@@ -100,19 +100,14 @@ impl SigintGuard {
         *slot = None;
     }
 
-    /// Return a shared handle to the interrupt flag for poll-based input loops.
-    #[must_use]
-    pub fn flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.interrupted)
-    }
-
     /// Return `true` if `SIGINT` has been observed since creation or last clear.
     #[must_use]
     pub fn is_interrupted(&self) -> bool {
         self.interrupted.load(Ordering::Acquire)
     }
 
-    /// Clear the latched interrupt flag before starting or after finishing a turn.
+    /// Clear the latched interrupt flag (used in unit tests).
+    #[cfg(test)]
     pub fn clear_interrupted(&self) {
         self.interrupted.store(false, Ordering::Release);
     }

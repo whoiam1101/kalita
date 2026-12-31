@@ -1,18 +1,10 @@
 /*!
- * Unit tests for interactive `ui` helpers: `poll(2)`-cancellable bounded line
- * reading (live cancel flip, invalid UTF-8, EOF without newline, multi-line
- * preservation), `TtyApprover`, `prompt_trust`, `write_answer_to`, and
- * `RunObserver` crash-context tracking.
+ * Unit tests for CLI `ui` helpers: `poll(2)`-cancellable bounded line reading
+ * (invalid UTF-8, EOF without newline, multi-line preservation),
+ * `prompt_trust`, `write_answer_to`, and `RunObserver` crash-context tracking.
  */
 use super::*;
-use std::{
-    error::Error,
-    fs::File,
-    path::PathBuf,
-    sync::{Arc, Barrier},
-    thread,
-    time::Duration,
-};
+use std::{error::Error, fs::File, path::PathBuf};
 
 fn pipe_with(bytes: &[u8]) -> Result<rustix::fd::OwnedFd, Box<dyn Error>> {
     let (r, w) = rustix::pipe::pipe()?;
@@ -49,71 +41,6 @@ fn read_line_bounded_handles_multiline_eof_no_newline_and_invalid_utf8()
     assert!(matches!(
         read_line_bounded(r_bad.as_fd(), 64, None),
         LineRead::InvalidUtf8
-    ));
-    Ok(())
-}
-
-#[test]
-fn tty_approver_unblocks_live_poll_when_cancel_flips() -> Result<(), Box<dyn Error>> {
-    let req = ApprovalRequest::new("echo wait", Duration::from_secs(10));
-    let (r_idle, _w_idle) = rustix::pipe::pipe()?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    let ready = Arc::new(Barrier::new(2));
-
-    let cancel_bg = Arc::clone(&cancel);
-    let ready_bg = Arc::clone(&ready);
-    let flipper = thread::spawn(move || {
-        ready_bg.wait();
-        thread::sleep(Duration::from_millis(60));
-        cancel_bg.store(true, Ordering::Release);
-    });
-
-    ready.wait();
-    let decision = TtyApprover::approve_with_io(&req, &cancel, r_idle.as_fd(), &mut Vec::new());
-    flipper
-        .join()
-        .map_err(|_| "cancel flipper thread panicked")?;
-    assert_eq!(decision, ApprovalDecision::Deny("interrupted".to_owned()));
-    Ok(())
-}
-
-#[test]
-fn tty_approver_renders_hidden_chars_and_handles_all_decisions() -> Result<(), Box<dyn Error>> {
-    let req = ApprovalRequest::new("echo \x1b[31mhi\u{202e}", Duration::from_secs(30));
-    assert!(req.hidden_chars);
-    let cancel = Arc::new(AtomicBool::new(false));
-
-    let mut err_buf = Vec::new();
-    let in_yes = pipe_with(b"yes\n")?;
-    let allow = TtyApprover::approve_with_io(&req, &cancel, in_yes.as_fd(), &mut err_buf);
-    assert_eq!(allow, ApprovalDecision::Allow);
-    let prompt = String::from_utf8(err_buf)?;
-    assert!(prompt.contains(HIDDEN_CHARS_WARNING));
-    assert!(prompt.contains(&req.display_command));
-    assert!(!prompt.contains('\x1b'));
-    assert!(!prompt.contains('\u{202e}'));
-
-    let in_y = pipe_with(b"Y\n")?;
-    assert_eq!(
-        TtyApprover::approve_with_io(&req, &cancel, in_y.as_fd(), &mut Vec::new()),
-        ApprovalDecision::Allow
-    );
-
-    let in_eof = pipe_with(b"")?;
-    assert!(matches!(
-        TtyApprover::approve_with_io(&req, &cancel, in_eof.as_fd(), &mut Vec::new()),
-        ApprovalDecision::Deny(_)
-    ));
-    let in_bad = pipe_with(b"maybe\n")?;
-    assert!(matches!(
-        TtyApprover::approve_with_io(&req, &cancel, in_bad.as_fd(), &mut Vec::new()),
-        ApprovalDecision::Deny(_)
-    ));
-    let oversized = vec![b'y'; MAX_PROMPT_LINE_BYTES + 16];
-    let in_big = pipe_with(&oversized)?;
-    assert!(matches!(
-        TtyApprover::approve_with_io(&req, &cancel, in_big.as_fd(), &mut Vec::new()),
-        ApprovalDecision::Deny(msg) if msg.contains("maximum length")
     ));
     Ok(())
 }

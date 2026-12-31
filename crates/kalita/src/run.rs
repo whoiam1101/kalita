@@ -1,9 +1,9 @@
 /*!
- * Session execution pipeline for `kalita`: headless detection, repository
- * trust gating, provider/host/executor/memory-broker wiring, single-shot and
- * interactive REPL loops, and deterministic exit-code reporting.
+ * Session execution pipeline for `kalita`: headless vs interactive TUI
+ * dispatch, repository trust gating, provider/host/executor/memory-broker
+ * wiring, single-shot headless execution, and deterministic exit-code reporting.
  */
-mod setup;
+pub(crate) mod setup;
 
 use crate::{
     cli::{RunOptions, SessionArg},
@@ -11,22 +11,19 @@ use crate::{
     mem_session::SessionMemory,
     session_fs::{ensure_resume_session_exists, resolve_project_root},
     signal::SigintGuard,
-    ui::{
-        self, EXIT_CRASH, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_OK, LineRead, RunObserver,
-        TtyApprover, read_line_bounded,
-    },
+    tui_run,
+    ui::{self, EXIT_CRASH, EXIT_ERROR, EXIT_INTERRUPTED, RunObserver},
 };
 use kalita_core::{Session, Stop, VERSION};
 use kalita_host::{ApprovalMode, BashRunner, Host, ManualGate, SessionLayout, TrustOutcome};
 use kalita_provider::{DEFAULT_SYSTEM_PROMPT, Format, FormatWire, Transport, bash_tool_schema};
-use rustix::fd::AsFd;
 use setup::{
-    EffectiveConfig, MAX_STDIN_PROMPT_BYTES, build_endpoint, build_format, establish_fresh_kalita,
-    load_and_resolve_config, reserve_session_id, resolve_initial_prompt,
+    EffectiveConfig, build_endpoint, build_format, establish_fresh_kalita, load_and_resolve_config,
+    reserve_session_id, resolve_initial_prompt,
 };
 use std::{
     env,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal},
     path::Path,
     sync::Arc,
 };
@@ -44,10 +41,8 @@ struct OpenedRun {
 pub fn execute(mut opts: RunOptions) -> u8 {
     let stdin_is_tty = io::stdin().is_terminal();
     let stdout_is_tty = io::stdout().is_terminal();
-    let stderr_is_tty = io::stderr().is_terminal();
     let term_is_dumb = env::var("TERM").ok().as_deref() == Some("dumb");
     let is_headless = opts.non_interactive || !stdin_is_tty || !stdout_is_tty || term_is_dumb;
-    let can_prompt = !is_headless && stderr_is_tty;
 
     let project_root = match resolve_project_root(opts.cwd.as_deref()) {
         Ok(root) => root,
@@ -57,7 +52,11 @@ pub fn execute(mut opts: RunOptions) -> u8 {
         }
     };
 
-    let (trust_store, trust_outcome) = match enforce_trust(&project_root, can_prompt) {
+    if !is_headless {
+        return tui_run::execute_tui(opts, project_root);
+    }
+
+    let (trust_store, trust_outcome) = match enforce_trust(&project_root, false) {
         Ok(pair) => pair,
         Err(code) => return code,
     };
@@ -81,7 +80,7 @@ pub fn execute(mut opts: RunOptions) -> u8 {
         }
     };
 
-    if is_headless && initial_prompt.is_none() && !is_resume {
+    if initial_prompt.is_none() && !is_resume {
         ui::write_error("no prompt provided");
         return EXIT_ERROR;
     }
@@ -94,8 +93,7 @@ pub fn execute(mut opts: RunOptions) -> u8 {
     }
 
     if trust_outcome == TrustOutcome::Fresh
-        && let Err(code) =
-            establish_fresh_kalita(&project_root, &trust_store, can_prompt, &opts, &mut cfg)
+        && let Err(code) = establish_fresh_kalita(&project_root, &trust_store, &opts, &mut cfg)
     {
         return code;
     }
@@ -108,7 +106,7 @@ pub fn execute(mut opts: RunOptions) -> u8 {
         }
     };
 
-    // Install `SigintGuard` only after stdin reading and trust prompts complete so
+    // Install `SigintGuard` only after stdin reading and trust checks complete so
     // default OS SIGINT terminates those early stages cleanly.
     let sigint = match SigintGuard::install() {
         Ok(guard) => guard,
@@ -123,7 +121,6 @@ pub fn execute(mut opts: RunOptions) -> u8 {
         &project_root,
         &session_id,
         &cfg,
-        can_prompt,
         opts.no_memory,
         &mut observer,
     ) {
@@ -148,18 +145,14 @@ pub fn execute(mut opts: RunOptions) -> u8 {
     if let Some(prompt) = initial_prompt {
         return run_single_prompt(&mut opened, &prompt, &mut observer, &sigint, stdout_is_tty);
     }
-    if is_headless {
-        ui::write_error("no prompt provided");
-        return EXIT_ERROR;
-    }
-    run_interactive_loop(&mut opened, &mut observer, &sigint, stdout_is_tty)
+    ui::write_error("no prompt provided");
+    EXIT_ERROR
 }
 
 fn open_host(
     project_root: &Path,
     session_id: &str,
     cfg: &EffectiveConfig,
-    can_prompt: bool,
     no_memory: bool,
     observer: &mut RunObserver,
 ) -> Result<OpenedRun, String> {
@@ -184,11 +177,7 @@ fn open_host(
     };
 
     let runner = BashRunner::new(layout.clone(), runner_cfg);
-    let gate = if can_prompt {
-        ManualGate::new(runner, cfg.mode, Arc::new(TtyApprover))
-    } else {
-        ManualGate::non_interactive(runner, cfg.mode)
-    };
+    let gate = ManualGate::non_interactive(runner, cfg.mode);
 
     let mut host_cfg = cfg.resolved.to_host_config();
     host_cfg.auto_mode = cfg.mode == ApprovalMode::Auto;
@@ -295,104 +284,4 @@ fn run_single_prompt(
         return code;
     }
     observer.exit_code(sigint.is_interrupted())
-}
-
-fn run_interactive_loop(
-    opened: &mut OpenedRun,
-    observer: &mut RunObserver,
-    sigint: &SigintGuard,
-    stdout_is_tty: bool,
-) -> u8 {
-    let cancel_flag = sigint.flag();
-    let stdin = io::stdin();
-
-    loop {
-        if sigint.is_interrupted() {
-            return EXIT_INTERRUPTED;
-        }
-
-        let mut stderr = io::stderr().lock();
-        let _ = write!(stderr, "> ");
-        let _ = stderr.flush();
-        drop(stderr);
-
-        let line = match read_line_bounded(
-            stdin.as_fd(),
-            MAX_STDIN_PROMPT_BYTES,
-            Some(cancel_flag.as_ref()),
-        ) {
-            LineRead::Line(line) => line,
-            LineRead::Eof => return EXIT_OK,
-            LineRead::Cancelled => return EXIT_INTERRUPTED,
-            LineRead::TooLong => {
-                ui::write_error(&format!(
-                    "input line exceeds maximum size of {MAX_STDIN_PROMPT_BYTES} bytes"
-                ));
-                return EXIT_ERROR;
-            }
-            LineRead::InvalidUtf8 => {
-                ui::write_error("input line is not valid UTF-8");
-                return EXIT_ERROR;
-            }
-            LineRead::Io(err) => {
-                ui::write_error(&format!("failed to read input: {err}"));
-                return EXIT_ERROR;
-            }
-        };
-
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if matches!(trimmed, "/exit" | "/quit") {
-            return EXIT_OK;
-        }
-
-        observer.reset_turn();
-        let prompt = trimmed.to_owned();
-        let prepared = opened.memory.as_mut().map(|m| m.prepare_turn(&prompt));
-        let note = prepared.as_ref().and_then(|p| p.note.clone());
-        let run_res = {
-            let _attached = sigint.attach(&opened.host.controller());
-            if sigint.is_interrupted() {
-                Ok(false)
-            } else {
-                submit_human_turn(
-                    &mut opened.host,
-                    &*opened.format,
-                    prompt.clone(),
-                    note,
-                    observer,
-                )
-                .map(|()| true)
-            }
-        };
-        let ran = match run_res {
-            Ok(ran) => ran,
-            Err(err) => {
-                ui::write_error(&err.to_string());
-                return EXIT_ERROR;
-            }
-        };
-        // Drain any idle `HostCommand::Interrupt` queued right before detach, then clear flag.
-        if let Err(err) = opened.host.drive(|event| observer.on_event(event)) {
-            ui::write_error(&err.to_string());
-            return EXIT_ERROR;
-        }
-        sigint.clear_interrupted();
-        if !ran {
-            continue;
-        }
-        if let (Some(mem), Some(prep)) = (opened.memory.as_mut(), prepared.as_ref()) {
-            mem.commit_surfaced(prep);
-            if let Some(stop) = observer.last_stop()
-                && stop != Stop::Crash
-            {
-                mem.record_turn_episode(&prompt, stop, prep);
-            }
-        }
-        if let Err(code) = emit_done_answer(observer, stdout_is_tty) {
-            return code;
-        }
-    }
 }
