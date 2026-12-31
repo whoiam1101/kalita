@@ -531,6 +531,7 @@ version = "0.5.0"
 dependencies = [
  "kalita-core",
  "kalita-host",
+ "kalita-memory",
  "kalita-provider",
  "rustix",
  "serde_json",

@@ -33,3 +33,12 @@ details = [
   "Bind 0600 broker.sock in an unguessable 0700 nonce dir (sun_path <= 103) validating $XDG_RUNTIME_DIR with mkdtemp fallback.",
   "Verify peer UID and active bash PGID on every accept, serialize writes, reject writes in read-only sessions, and enforce per-call/per-session quotas.",
 ]
+
+[[feat]]
+scope = "cli"
+summary = "Wire kalita-mem, kalita mem, 0-token episodes, auto-context, and clean --memory"
+details = [
+  "Expose kalita-mem via argv[0] multicall and per-session 0700 shim over the authenticated Unix-socket broker.",
+  "Add trust-gated operator commands (kalita mem graph|search|show|neighbors|add|link|supersede|compact) and kalita clean --memory.",
+  "Record deterministic 0-token episode/file/commit anchors after turns and attach deduplicated human: false auto-context notes without invalidating KV cache.",
+]

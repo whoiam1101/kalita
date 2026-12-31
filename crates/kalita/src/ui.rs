@@ -392,7 +392,7 @@ const fn run_status_label(status: RunStatus) -> &'static str {
     }
 }
 
-const fn stop_label(why: Stop) -> &'static str {
+pub(crate) const fn stop_label(why: Stop) -> &'static str {
     match why {
         Stop::Done => "done",
         Stop::Truncated => "truncated",

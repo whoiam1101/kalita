@@ -1,7 +1,8 @@
 /*!
- * Pure, deterministic CLI argument parser for `kalita` and `kalita clean`
- * without third-party argument-parsing dependencies.
+ * Pure, deterministic CLI argument parser for `kalita`, `kalita clean`, and
+ * `kalita mem` dispatch without third-party argument-parsing dependencies.
  */
+use crate::mem_cli::{MEM_HELP_TEXT, MemCommand, parse_mem_cmd};
 use kalita_host::{ApprovalMode, CleanOptions, validate_session_id};
 use std::{
     error::Error,
@@ -15,6 +16,7 @@ use std::{
 pub enum HelpTopic {
     Main,
     Clean,
+    Mem,
 }
 
 /// Session selection mode parsed from `--session` / `--resume`.
@@ -30,6 +32,7 @@ pub enum SessionArg {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunOptions {
     pub non_interactive: bool,
+    pub no_memory: bool,
     pub endpoint: Option<String>,
     pub mode: Option<ApprovalMode>,
     pub session: SessionArg,
@@ -49,6 +52,7 @@ pub struct CleanArgs {
 pub enum Command {
     Run(RunOptions),
     Clean(CleanArgs),
+    Mem(MemCommand),
     Help(HelpTopic),
     Version,
 }
@@ -58,7 +62,7 @@ pub enum Command {
 pub struct CliError(String);
 
 impl CliError {
-    fn new(msg: impl Into<String>) -> Self {
+    pub(crate) fn new(msg: impl Into<String>) -> Self {
         Self(msg.into())
     }
 }
@@ -79,6 +83,7 @@ pub const fn help_text(topic: HelpTopic) -> &'static str {
             "\
 Usage: kalita [OPTIONS] [PROMPT...]
        kalita clean [OPTIONS]
+       kalita mem <SUBCOMMAND> [OPTIONS]
 
 Options:
   -p, --print, --non-interactive  Force headless non-interactive mode
@@ -86,12 +91,14 @@ Options:
       --mode <auto|manual>        Set approval mode (auto or manual)
       --resume <SESSION_ID>       Resume an existing session
       --session <SESSION_ID>      Explicit ID for a new session
+      --no-memory                 Disable project memory broker and auto-context
       --cwd <DIR>                 Override project root directory
   -h, --help                      Print help
   -V, --version                   Print version
 
 Subcommands:
-  clean                           Remove .kalita/ cache and unlocked sessions
+  clean                           Remove .kalita/ cache, sessions, or memory
+  mem                             Inspect, query, edit, or compact project memory
 "
         }
         HelpTopic::Clean => {
@@ -101,11 +108,13 @@ Usage: kalita clean [OPTIONS]
 Options:
       --cache       Remove .kalita/cache/
       --sessions    Remove unlocked .kalita/sessions/*
-      --all         Remove both cache and unlocked sessions
+      --memory      Remove unlocked .kalita/memory/
+      --all         Remove cache, unlocked sessions, and unlocked memory
       --cwd <DIR>   Override project root directory
   -h, --help        Print help
 "
         }
+        HelpTopic::Mem => MEM_HELP_TEXT,
     }
 }
 
@@ -118,6 +127,9 @@ where
     let items: Vec<OsString> = args.into_iter().map(Into::into).collect();
     if items.first().is_some_and(|first| first == "clean") {
         return parse_clean(&items[1..]);
+    }
+    if items.first().is_some_and(|first| first == "mem") {
+        return parse_mem_cmd(&items[1..]);
     }
     parse_run(&items)
 }
@@ -142,6 +154,7 @@ fn parse_clean(args: &[OsString]) -> Result<Command, CliError> {
             "-h" | "--help" => return Ok(Command::Help(HelpTopic::Clean)),
             "--cache" => parsed.options.cache = true,
             "--sessions" => parsed.options.sessions = true,
+            "--memory" => parsed.options.memory = true,
             "--all" => parsed.options.all = true,
             "--cwd" => {
                 idx += 1;
@@ -166,7 +179,7 @@ fn parse_clean(args: &[OsString]) -> Result<Command, CliError> {
 
     if parsed.options.is_empty() {
         return Err(CliError::new(
-            "kalita clean requires at least one of --cache, --sessions, or --all",
+            "kalita clean requires at least one of --cache, --sessions, --memory, or --all",
         ));
     }
 
@@ -213,6 +226,7 @@ fn parse_run(args: &[OsString]) -> Result<Command, CliError> {
             "-h" | "--help" => return Ok(Command::Help(HelpTopic::Main)),
             "-V" | "--version" => return Ok(Command::Version),
             "-p" | "--print" | "--non-interactive" => opts.non_interactive = true,
+            "--no-memory" => opts.no_memory = true,
             "-e" | "--endpoint" => {
                 idx += 1;
                 let value = next_utf8_value(args, idx, arg)?;
@@ -332,7 +346,7 @@ fn set_session(slot: &mut SessionArg, value: &str) -> Result<(), CliError> {
     }
 }
 
-fn strip_os_prefix<'a>(raw: &'a OsStr, prefix: &str) -> Option<&'a OsStr> {
+pub(crate) fn strip_os_prefix<'a>(raw: &'a OsStr, prefix: &str) -> Option<&'a OsStr> {
     use std::os::unix::ffi::OsStrExt;
     let rest = raw.as_bytes().strip_prefix(prefix.as_bytes())?;
     Some(OsStr::from_bytes(rest))
@@ -351,6 +365,7 @@ mod tests {
             "--mode=manual",
             "--session",
             "run_01",
+            "--no-memory",
             "--cwd=/tmp/proj",
             "hello",
             "world",
@@ -359,6 +374,7 @@ mod tests {
             cmd,
             Command::Run(RunOptions {
                 non_interactive: true,
+                no_memory: true,
                 endpoint: Some("local".to_owned()),
                 mode: Some(ApprovalMode::Manual),
                 session: SessionArg::New("run_01".to_owned()),
@@ -439,6 +455,23 @@ mod tests {
                 },
                 cwd: Some(PathBuf::from(OsString::from_vec(b"/tmp/dir_\xff".to_vec()))),
             })
+        );
+        let mem_clean = parse_args(["clean", "--memory"])?;
+        assert_eq!(
+            mem_clean,
+            Command::Clean(CleanArgs {
+                options: CleanOptions {
+                    cache: false,
+                    sessions: false,
+                    memory: true,
+                    all: false,
+                },
+                cwd: None,
+            })
+        );
+        assert_eq!(
+            parse_args(["mem", "--help"])?,
+            Command::Help(HelpTopic::Mem)
         );
         Ok(())
     }

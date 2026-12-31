@@ -1,8 +1,8 @@
 /*!
  * End-to-end integration tests for `kalita clean` (`--cache`, `--sessions`,
- * `--all`, `--cwd`, `--help`), verifying symlink rejection, active `Journal`
- * lock protection with non-zero exit on skipped sessions, and preservation of
- * `.kalita/config.toml` and `.kalita/.gitignore`.
+ * `--memory`, `--all`, `--cwd`, `--help`), verifying symlink rejection, active
+ * `Journal` and `memory.lock` protection with non-zero exit on skipped targets,
+ * and preservation of `.kalita/config.toml` and `.kalita/.gitignore`.
  */
 use kalita_host::{Journal, SessionLayout};
 use rustix::{
@@ -36,6 +36,7 @@ fn seed_project_state(project: &Path) -> Result<(SessionLayout, SessionLayout), 
     fs::write(kalita.join("config.toml"), "mode = \"manual\"\n")?;
     fs::create_dir_all(kalita.join("cache/nested"))?;
     fs::write(kalita.join("cache/nested/item.bin"), b"cached")?;
+    fs::write(kalita.join("cache/memory.idx"), b"{}")?;
     fs::create_dir_all(kalita.join("memory/events"))?;
     fs::write(kalita.join("memory/events/e1.jsonl"), b"{\"id\":\"n1\"}\n")?;
     fs::write(s1.work_dir().join("note.txt"), b"a")?;
@@ -57,17 +58,20 @@ fn clean_requires_target_and_supports_help() -> Result<(), Box<dyn Error>> {
     assert_eq!(help.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&help.stdout);
     assert!(stdout.contains("Usage: kalita clean"));
+    assert!(stdout.contains("--memory"));
     Ok(())
 }
 
 #[test]
 fn clean_cache_sessions_and_all_preserve_config_and_gitignore() -> Result<(), Box<dyn Error>> {
-    // --cache removes only cache/.
+    // --cache removes only cache/ (including cache/memory.idx) while preserving memory/.
     let dir_cache = TempDir::new()?;
     let (s1, _) = seed_project_state(dir_cache.path())?;
+    assert!(dir_cache.path().join(".kalita/cache/memory.idx").exists());
     let out_cache = run_clean(dir_cache.path(), &["--cache"])?;
     assert_eq!(out_cache.status.code(), Some(0));
     assert!(!dir_cache.path().join(".kalita/cache").exists());
+    assert!(!dir_cache.path().join(".kalita/cache/memory.idx").exists());
     assert!(s1.session_dir().exists());
     assert!(
         dir_cache
@@ -77,6 +81,22 @@ fn clean_cache_sessions_and_all_preserve_config_and_gitignore() -> Result<(), Bo
     );
     assert!(dir_cache.path().join(".kalita/config.toml").exists());
     assert!(dir_cache.path().join(".kalita/.gitignore").exists());
+
+    // --memory removes only unlocked memory/ while preserving cache/ and sessions/.
+    let dir_mem = TempDir::new()?;
+    let (sm1, _) = seed_project_state(dir_mem.path())?;
+    let out_mem = run_clean(dir_mem.path(), &["--memory"])?;
+    assert_eq!(out_mem.status.code(), Some(0));
+    let stderr_mem = String::from_utf8_lossy(&out_mem.stderr);
+    assert!(
+        stderr_mem.contains("removed .kalita/memory/"),
+        "stderr: {stderr_mem}"
+    );
+    assert!(!dir_mem.path().join(".kalita/memory").exists());
+    assert!(dir_mem.path().join(".kalita/cache/memory.idx").exists());
+    assert!(sm1.session_dir().exists());
+    assert!(dir_mem.path().join(".kalita/config.toml").exists());
+    assert!(dir_mem.path().join(".kalita/.gitignore").exists());
 
     // --sessions removes only unlocked sessions.
     let dir_sess = TempDir::new()?;
@@ -124,6 +144,16 @@ fn clean_all_skips_active_locked_memory_and_exits_nonzero() -> Result<(), Box<dy
         .truncate(false)
         .open(&lock_path)?;
     flock(lock_file.as_fd(), FlockOperation::LockExclusive)?;
+
+    let out_mem_only = run_clean(dir.path(), &["--memory"])?;
+    assert_eq!(out_mem_only.status.code(), Some(1));
+    let stderr_mem_only = String::from_utf8_lossy(&out_mem_only.stderr);
+    assert!(
+        stderr_mem_only.contains("skipped active .kalita/memory/"),
+        "stderr: {stderr_mem_only}"
+    );
+    assert!(dir.path().join(".kalita/cache/memory.idx").exists());
+    assert!(dir.path().join(".kalita/memory/events/e1.jsonl").exists());
 
     let out = run_clean(dir.path(), &["--all"])?;
     assert_eq!(out.status.code(), Some(1));

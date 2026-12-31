@@ -1,48 +1,42 @@
 /*!
  * Session execution pipeline for `kalita`: headless detection, repository
- * trust gating, user/project config resolution, provider/host/executor wiring,
- * bounded stdin prompt reading, single-shot and interactive REPL loops, and
- * deterministic exit-code reporting.
+ * trust gating, provider/host/executor/memory-broker wiring, single-shot and
+ * interactive REPL loops, and deterministic exit-code reporting.
  */
+mod setup;
+
 use crate::{
     cli::{RunOptions, SessionArg},
-    session_fs::{
-        FreshKalitaOutcome, create_fresh_kalita_dir, ensure_resume_session_exists,
-        remove_empty_kalita_dir, reserve_generated_session_dir, reserve_new_session_dir,
-        resolve_project_root,
-    },
+    mem_cmd::enforce_trust,
+    mem_session::SessionMemory,
+    session_fs::{ensure_resume_session_exists, resolve_project_root},
     signal::SigintGuard,
     ui::{
-        self, EXIT_CRASH, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_OK, EXIT_REFUSED, LineRead,
-        RunObserver, TtyApprover, read_line_bounded,
+        self, EXIT_CRASH, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_OK, LineRead, RunObserver,
+        TtyApprover, read_line_bounded,
     },
 };
-use kalita_core::{Price, Session, Stop, VERSION};
-use kalita_host::{
-    ApprovalMode, BashRunner, ConfigError, EndpointConfig, FormatKind, Host, ManualGate,
-    ResolvedConfig, SessionLayout, TrustError, TrustOutcome, TrustStore, load_project_config,
-    load_user_config, resolve_config, user_config_path,
-};
-use kalita_provider::{
-    AnthropicFormat, ChatFormat, DEFAULT_SYSTEM_PROMPT, Endpoint, Format, FormatWire,
-    ResponsesFormat, Transport, bash_tool_schema,
-};
+use kalita_core::{Session, Stop, VERSION};
+use kalita_host::{ApprovalMode, BashRunner, Host, ManualGate, SessionLayout, TrustOutcome};
+use kalita_provider::{DEFAULT_SYSTEM_PROMPT, Format, FormatWire, Transport, bash_tool_schema};
 use rustix::fd::AsFd;
+use setup::{
+    EffectiveConfig, MAX_STDIN_PROMPT_BYTES, build_endpoint, build_format, establish_fresh_kalita,
+    load_and_resolve_config, reserve_session_id, resolve_initial_prompt,
+};
 use std::{
     env,
-    io::{self, IsTerminal, Read, Write},
+    io::{self, IsTerminal, Write},
     path::Path,
     sync::Arc,
 };
 
-/// Maximum stdin prompt size read in headless or interactive REPL mode (16 MiB).
-const MAX_STDIN_PROMPT_BYTES: usize = 16 * 1024 * 1024;
-
 type ActiveHost = Host<FormatWire, Transport, ManualGate<BashRunner>>;
 
-struct EffectiveConfig {
-    resolved: ResolvedConfig,
-    mode: ApprovalMode,
+struct OpenedRun {
+    host: ActiveHost,
+    format: Arc<dyn Format>,
+    memory: Option<SessionMemory>,
 }
 
 /// Execute a `kalita` session run and return the deterministic process exit code.
@@ -125,14 +119,20 @@ pub fn execute(mut opts: RunOptions) -> u8 {
     };
 
     let mut observer = RunObserver::default();
-    let (mut host, format) =
-        match open_host(&project_root, &session_id, &cfg, can_prompt, &mut observer) {
-            Ok(pair) => pair,
-            Err(msg) => {
-                ui::write_error(&msg);
-                return EXIT_ERROR;
-            }
-        };
+    let mut opened = match open_host(
+        &project_root,
+        &session_id,
+        &cfg,
+        can_prompt,
+        opts.no_memory,
+        &mut observer,
+    ) {
+        Ok(opened) => opened,
+        Err(msg) => {
+            ui::write_error(&msg);
+            return EXIT_ERROR;
+        }
+    };
 
     // Doctrine #10: report crash recovery instead of continuing with a new turn automatically.
     if observer.crash_recovered() {
@@ -146,58 +146,13 @@ pub fn execute(mut opts: RunOptions) -> u8 {
     }
 
     if let Some(prompt) = initial_prompt {
-        return run_single_prompt(
-            &mut host,
-            &*format,
-            prompt,
-            &mut observer,
-            &sigint,
-            stdout_is_tty,
-        );
+        return run_single_prompt(&mut opened, &prompt, &mut observer, &sigint, stdout_is_tty);
     }
-
     if is_headless {
         ui::write_error("no prompt provided");
         return EXIT_ERROR;
     }
-
-    run_interactive_loop(&mut host, &*format, &mut observer, &sigint, stdout_is_tty)
-}
-
-fn establish_fresh_kalita(
-    project_root: &Path,
-    trust_store: &TrustStore,
-    can_prompt: bool,
-    opts: &RunOptions,
-    cfg: &mut EffectiveConfig,
-) -> Result<(), u8> {
-    match create_fresh_kalita_dir(project_root) {
-        Ok(FreshKalitaOutcome::Created) => {
-            if let Err(err) = trust_store.record(project_root) {
-                remove_empty_kalita_dir(project_root);
-                ui::write_error(&format!("failed to record repository trust: {err}"));
-                return Err(EXIT_ERROR);
-            }
-            Ok(())
-        }
-        Ok(FreshKalitaOutcome::AlreadyExists) => {
-            // Concurrent `.kalita/` creation race: re-run trust gate and reload project config.
-            let (_, rechecked) = enforce_trust(project_root, can_prompt)?;
-            if rechecked == TrustOutcome::Fresh {
-                ui::write_error("project '.kalita/' directory changed concurrently during startup");
-                return Err(EXIT_ERROR);
-            }
-            *cfg = load_and_resolve_config(project_root, opts, true).map_err(|msg| {
-                ui::write_error(&msg);
-                EXIT_ERROR
-            })?;
-            Ok(())
-        }
-        Err(msg) => {
-            ui::write_error(&msg);
-            Err(EXIT_ERROR)
-        }
-    }
+    run_interactive_loop(&mut opened, &mut observer, &sigint, stdout_is_tty)
 }
 
 fn open_host(
@@ -205,8 +160,9 @@ fn open_host(
     session_id: &str,
     cfg: &EffectiveConfig,
     can_prompt: bool,
+    no_memory: bool,
     observer: &mut RunObserver,
-) -> Result<(ActiveHost, Arc<dyn Format>), String> {
+) -> Result<OpenedRun, String> {
     let layout = SessionLayout::prepare(project_root, session_id)
         .map_err(|err| format!("failed to prepare session layout: {err}"))?;
 
@@ -216,7 +172,18 @@ fn open_host(
         .map(Arc::new)
         .map_err(|err| format!("failed to initialize provider transport: {err}"))?;
 
-    let runner = BashRunner::new(layout.clone(), cfg.resolved.to_runner_config());
+    let mut runner_cfg = cfg.resolved.to_runner_config();
+    let mut memory = if no_memory {
+        None
+    } else {
+        Some(SessionMemory::start(
+            &layout,
+            &cfg.resolved,
+            &mut runner_cfg,
+        )?)
+    };
+
+    let runner = BashRunner::new(layout.clone(), runner_cfg);
     let gate = if can_prompt {
         ManualGate::new(runner, cfg.mode, Arc::new(TtyApprover))
     } else {
@@ -247,125 +214,15 @@ fn open_host(
     )
     .map_err(|err| err.to_string())?;
 
-    Ok((host, format))
-}
-
-fn enforce_trust(project_root: &Path, can_prompt: bool) -> Result<(TrustStore, TrustOutcome), u8> {
-    let trust_store = match TrustStore::default_location() {
-        Ok(store) => store,
-        Err(err) => {
-            ui::write_error(&err.to_string());
-            return Err(EXIT_ERROR);
-        }
-    };
-    match trust_store.enforce(project_root, can_prompt, ui::prompt_trust) {
-        Ok(outcome) => Ok((trust_store, outcome)),
-        Err(err @ (TrustError::UntrustedNonInteractive(_) | TrustError::Rejected(_))) => {
-            ui::write_error(&err.to_string());
-            Err(EXIT_REFUSED)
-        }
-        Err(err) => {
-            ui::write_error(&err.to_string());
-            Err(EXIT_ERROR)
-        }
+    if let Some(mem) = memory.as_mut() {
+        mem.seed_surfaced_from_context(&host.state().context);
     }
-}
 
-fn load_and_resolve_config(
-    project_root: &Path,
-    opts: &RunOptions,
-    allow_project_config: bool,
-) -> Result<EffectiveConfig, String> {
-    let user_path = user_config_path().map_err(|err| err.to_string())?;
-    let user_cfg = load_user_config(&user_path).map_err(|err| err.to_string())?;
-    let project_cfg = if allow_project_config {
-        match load_project_config(project_root) {
-            Ok(cfg) => cfg,
-            Err(ConfigError::NotFound { .. }) => None,
-            Err(err) => return Err(err.to_string()),
-        }
-    } else {
-        None
-    };
-
-    let resolved = resolve_config(&user_cfg, project_cfg.as_ref(), opts.endpoint.as_deref())
-        .map_err(|err| err.to_string())?;
-    let project_mode = project_cfg.as_ref().and_then(|p| p.mode);
-    let mode = match opts.mode {
-        Some(ApprovalMode::Manual) => ApprovalMode::Manual,
-        Some(ApprovalMode::Auto) if project_mode != Some(ApprovalMode::Manual) => {
-            ApprovalMode::Auto
-        }
-        Some(ApprovalMode::Auto) | None => resolved.mode(),
-    };
-    Ok(EffectiveConfig { resolved, mode })
-}
-
-fn resolve_initial_prompt(
-    positional: Option<String>,
-    stdin_is_tty: bool,
-) -> Result<Option<String>, String> {
-    if let Some(prompt) = positional {
-        if prompt.trim().is_empty() {
-            return Err("prompt must not be empty".to_owned());
-        }
-        return Ok(Some(prompt));
-    }
-    if !stdin_is_tty {
-        return read_bounded_stdin();
-    }
-    Ok(None)
-}
-
-fn read_bounded_stdin() -> Result<Option<String>, String> {
-    let mut buf = Vec::new();
-    let limit = (MAX_STDIN_PROMPT_BYTES as u64).saturating_add(1);
-    io::stdin()
-        .lock()
-        .take(limit)
-        .read_to_end(&mut buf)
-        .map_err(|err| format!("failed to read prompt from stdin: {err}"))?;
-    if buf.len() > MAX_STDIN_PROMPT_BYTES {
-        return Err(format!(
-            "stdin prompt exceeds maximum size of {MAX_STDIN_PROMPT_BYTES} bytes"
-        ));
-    }
-    let text =
-        String::from_utf8(buf).map_err(|err| format!("stdin prompt is not valid UTF-8: {err}"))?;
-    Ok((!text.trim().is_empty()).then_some(text))
-}
-
-fn reserve_session_id(project_root: &Path, arg: SessionArg) -> Result<String, String> {
-    match arg {
-        SessionArg::Resume(id) => Ok(id),
-        SessionArg::New(id) => {
-            reserve_new_session_dir(project_root, &id)?;
-            Ok(id)
-        }
-        SessionArg::Auto => reserve_generated_session_dir(project_root),
-    }
-}
-
-fn build_format(kind: FormatKind) -> Arc<dyn Format> {
-    match kind {
-        FormatKind::Anthropic => Arc::new(AnthropicFormat),
-        FormatKind::Responses => Arc::new(ResponsesFormat),
-        FormatKind::Chat => Arc::new(ChatFormat),
-    }
-}
-
-fn build_endpoint(ep: &EndpointConfig, format: Arc<dyn Format>) -> Endpoint {
-    Endpoint {
+    Ok(OpenedRun {
+        host,
         format,
-        base_url: ep.base_url.clone(),
-        model: ep.model.clone(),
-        key_env: ep.key_env.clone(),
-        window: ep.window,
-        headers: ep.headers.clone().into_iter().collect(),
-        extra: serde_json::Value::Object(ep.extra.clone().into_iter().collect()),
-        price: ep.price.map(Price::from),
-        cache_ttl_s: ep.cache_ttl_s,
-    }
+        memory,
+    })
 }
 
 fn emit_done_answer(observer: &RunObserver, stdout_is_tty: bool) -> Result<(), u8> {
@@ -379,27 +236,59 @@ fn emit_done_answer(observer: &RunObserver, stdout_is_tty: bool) -> Result<(), u
     Ok(())
 }
 
-fn run_single_prompt(
+fn submit_human_turn(
     host: &mut ActiveHost,
     format: &dyn Format,
     prompt: String,
+    note: Option<String>,
+    observer: &mut RunObserver,
+) -> Result<(), kalita_host::HostError> {
+    let item = format.user(&prompt);
+    if let Some(note_text) = note {
+        let note_item = format.note(&note_text);
+        host.run_user_with_note(prompt, item, note_text, note_item, |event| {
+            observer.on_event(event);
+        })
+    } else {
+        host.run_user(prompt, item, true, |event| observer.on_event(event))
+    }
+}
+
+fn run_single_prompt(
+    opened: &mut OpenedRun,
+    prompt: &str,
     observer: &mut RunObserver,
     sigint: &SigintGuard,
     stdout_is_tty: bool,
 ) -> u8 {
     observer.reset_turn();
-    let item = format.user(&prompt);
+    let prepared = opened.memory.as_mut().map(|m| m.prepare_turn(prompt));
+    let note = prepared.as_ref().and_then(|p| p.note.clone());
     let run_res = {
         // Attach before checking `is_interrupted()` so the lock edge guarantees no missed SIGINT.
-        let _attached = sigint.attach(&host.controller());
+        let _attached = sigint.attach(&opened.host.controller());
         if sigint.is_interrupted() {
             return EXIT_INTERRUPTED;
         }
-        host.run_user(prompt, item, true, |event| observer.on_event(event))
+        submit_human_turn(
+            &mut opened.host,
+            &*opened.format,
+            prompt.to_owned(),
+            note,
+            observer,
+        )
     };
     if let Err(err) = run_res {
         ui::write_error(&err.to_string());
         return EXIT_ERROR;
+    }
+    if let (Some(mem), Some(prep)) = (opened.memory.as_mut(), prepared.as_ref()) {
+        mem.commit_surfaced(prep);
+        if let Some(stop) = observer.last_stop()
+            && stop != Stop::Crash
+        {
+            mem.record_turn_episode(prompt, stop, prep);
+        }
     }
     if let Err(code) = emit_done_answer(observer, stdout_is_tty) {
         return code;
@@ -408,8 +297,7 @@ fn run_single_prompt(
 }
 
 fn run_interactive_loop(
-    host: &mut ActiveHost,
-    format: &dyn Format,
+    opened: &mut OpenedRun,
     observer: &mut RunObserver,
     sigint: &SigintGuard,
     stdout_is_tty: bool,
@@ -461,14 +349,21 @@ fn run_interactive_loop(
 
         observer.reset_turn();
         let prompt = trimmed.to_owned();
-        let item = format.user(&prompt);
+        let prepared = opened.memory.as_mut().map(|m| m.prepare_turn(&prompt));
+        let note = prepared.as_ref().and_then(|p| p.note.clone());
         let run_res = {
-            let _attached = sigint.attach(&host.controller());
+            let _attached = sigint.attach(&opened.host.controller());
             if sigint.is_interrupted() {
                 Ok(false)
             } else {
-                host.run_user(prompt, item, true, |event| observer.on_event(event))
-                    .map(|()| true)
+                submit_human_turn(
+                    &mut opened.host,
+                    &*opened.format,
+                    prompt.clone(),
+                    note,
+                    observer,
+                )
+                .map(|()| true)
             }
         };
         let ran = match run_res {
@@ -479,13 +374,21 @@ fn run_interactive_loop(
             }
         };
         // Drain any idle `HostCommand::Interrupt` queued right before detach, then clear flag.
-        if let Err(err) = host.drive(|event| observer.on_event(event)) {
+        if let Err(err) = opened.host.drive(|event| observer.on_event(event)) {
             ui::write_error(&err.to_string());
             return EXIT_ERROR;
         }
         sigint.clear_interrupted();
         if !ran {
             continue;
+        }
+        if let (Some(mem), Some(prep)) = (opened.memory.as_mut(), prepared.as_ref()) {
+            mem.commit_surfaced(prep);
+            if let Some(stop) = observer.last_stop()
+                && stop != Stop::Crash
+            {
+                mem.record_turn_episode(&prompt, stop, prep);
+            }
         }
         if let Err(code) = emit_done_answer(observer, stdout_is_tty) {
             return code;
