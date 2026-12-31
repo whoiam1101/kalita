@@ -62,3 +62,11 @@ summary = "Redact episodes pre-truncation, avoid UTF-8 slice panics, and install
 [[fix]]
 scope = "memory"
 summary = "Use rustix Mode for macOS stat.st_mode portability and map_or_default for Rust 1.100"
+
+[[fix]]
+scope = "host"
+summary = "Explicitly unlock SessionLock and MemoryLock on drop to avoid fork-to-exec flock races"
+
+[[ci]]
+scope = "ci"
+summary = "Pin Rust 1.101.0 in rust-toolchain.toml and add macOS CI build and test job"
