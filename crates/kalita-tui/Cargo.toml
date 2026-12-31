@@ -17,6 +17,7 @@ unicode-segmentation.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
+process-wrap.workspace = true
 rustix = { workspace = true, features = ["pty"] }
 vt100.workspace = true
 

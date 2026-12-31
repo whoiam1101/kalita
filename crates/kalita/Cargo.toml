@@ -18,7 +18,10 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
+process-wrap.workspace = true
+rustix = { workspace = true, features = ["pty", "termios"] }
 tempfile.workspace = true
+vt100.workspace = true
 
 [lints]
 workspace = true

@@ -751,10 +751,12 @@ dependencies = [
  "kalita-memory",
  "kalita-provider",
  "kalita-tui",
+ "process-wrap",
  "rustix",
  "serde_json",
  "tempfile",
  "tokio",
+ "vt100",
 ]
 
 [[package]]
@@ -817,6 +819,7 @@ name = "kalita-tui"
 version = "0.6.1"
 dependencies = [
  "kalita-core",
+ "process-wrap",
  "pulldown-cmark",
  "ratatui",
  "rustix",
