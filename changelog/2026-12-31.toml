@@ -43,6 +43,31 @@ details = [
   "Record deterministic 0-token episode/file/commit anchors after turns and attach deduplicated human: false auto-context notes without invalidating KV cache.",
 ]
 
+[[feat]]
+scope = "host"
+summary = "Add user-only [tui] config, git_current_branch, Host::open_with_replay, and open_out_read"
+details = [
+  "Restrict [tui] options (mouse_capture, osc52, subtle_tint, max_prose_width) to user config and reject them in .kalita/config.toml.",
+  "Expose hardened git_current_branch, journal replay records on open, and O_NOFOLLOW/S_ISREG SessionLayout::open_out_read for live output tailing.",
+]
+
+[[feat]]
+scope = "tui"
+summary = "Add kalita-tui Alternate Screen stream, DEC 2026 renderer, composer, and 0-FPS runtime"
+details = [
+  "Build borderless virtualized stream with ANSI-16 palette, priority-truncated status bar, soft prose wrapping, Markdown/diff rendering, strict SGR-to-Style parser, and write-only OSC 52.",
+  "Add multiline grapheme composer with Bracketed Paste chips, Cyrillic (JCUKEN) shortcut normalization, Stream Browse mode, TrustPrompt, and non-stealing manual approval queue with 400 ms swap guard.",
+  "Implement lock-free idempotent TTY teardown, sanitized/redacted panic hook, parkable level-triggered 0-FPS TtyReader with VT/Kitty/SGR-mouse parser, and 50 FPS render coalescing.",
+]
+
+[[feat]]
+scope = "cli"
+summary = "Wire interactive kalita-tui sessions with TrustPrompt, TuiApprover, and work/out tailer"
+details = [
+  "Dispatch interactive TTY sessions to kalita-tui while keeping headless CLI (-p, non-TTY, TERM=dumb) fail-closed and exit-code compatible.",
+  "Add interactive unfamiliar .kalita/ TrustPrompt gating, non-blocking TuiApprover, O_NOFOLLOW work/out command output tailing, and mid-turn State.inbox message queueing.",
+]
+
 [[fix]]
 scope = "memory"
 summary = "Verify live memory.lock inodes, case-fold .kalita checks, and redact viz exports"
@@ -70,6 +95,17 @@ summary = "Explicitly unlock SessionLock and MemoryLock on drop to avoid fork-to
 [[fix]]
 scope = "repo"
 summary = "Fix macOS mktemp/chmod option order in install.sh and canonicalize TempDir in CLI tests"
+
+[[fix]]
+scope = "tui"
+summary = "Synchronize SIGTERM/SIGHUP teardown on UI thread and unwind host worker panics cleanly"
+
+[[test]]
+scope = "tui"
+summary = "Add Tier-1 TestBackend and Tier-2 rustix::pty/vt100 PTY integration test suites"
+details = [
+  "Cover resize storms, Bracketed Paste and pastejacking defense, multi-MiB split-escape floods with Esc interrupt, Kitty/non-Kitty teardown, Ctrl+Z/SIGCONT, SIGTERM, synthetic panics, and real binary PTY flows.",
+]
 
 [[docs]]
 scope = "docs"

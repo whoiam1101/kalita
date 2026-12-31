@@ -111,25 +111,25 @@ Add persistent project-scoped graph memory outside `kalita-core` (design in [doc
   terminal visualization via `kalita mem graph` (focused ANSI-16 Unicode trees, graph overview, and safely escaped
   `--format dot|mermaid|json`).
 
-## v0.7.0: Minimal TUI foundation (next)
+## v0.7.0: Minimal TUI foundation (done)
 
 Build `kalita-tui` around one borderless stream in Alternate Screen (full specification in [docs/tui.md](docs/tui.md),
 interactive preview in [docs/tui-preview.html](docs/tui-preview.html)).
 
-- [ ] Use Alternate Screen with a borderless primary stream, DEC 2026 synchronized output, keyboard scroll, and
+- [x] Use Alternate Screen with a borderless primary stream, DEC 2026 synchronized output, keyboard scroll, and
   `OSC 52` copy.
-- [ ] Reflow layout on `SIGWINCH` across narrow and wide panes with accurate Unicode width, avoiding broken frames or
+- [x] Reflow layout on `SIGWINCH` across narrow and wide panes with accurate Unicode width, avoiding broken frames or
   manual `Ctrl+L` redraws. Restore terminal state before exit or panic output.
-- [ ] Stream model replies and host-tailed command output through an ANSI/OSC sanitizer (stripping cursor moves,
+- [x] Stream model replies and host-tailed command output through an ANSI/OSC sanitizer (stripping cursor moves,
   OSC 52, and C0 controls) with bounded preview buffers, 30-60 FPS render coalescing, collapsible command blocks, and
   lightweight markdown/diff styling.
-- [ ] Add multiline input with Bracketed Paste (`CSI ? 2004 h`), grapheme-cluster editing, portable newlines
+- [x] Add multiline input with Bracketed Paste (`CSI ? 2004 h`), grapheme-cluster editing, portable newlines
   (`Shift+Enter` plus `Alt+Enter`/`Ctrl+J`), history, double-`Ctrl+C`, `Ctrl+Z` suspend/resume, `Esc` interrupt, and
   message queueing.
-- [ ] Show a priority-truncated status bar (keeping `auto`/`manual` on narrow panes), use the terminal ANSI-16
+- [x] Show a priority-truncated status bar (keeping `auto`/`manual` on narrow panes), use the terminal ANSI-16
   semantic palette for light and dark themes, and support Cyrillic keyboard layouts for shortcuts.
 
-## v0.8.0: Operator control and TUI inspection
+## v0.8.0: Operator control and TUI inspection (next)
 
 Give operators direct control over commands, memory, and budgets without adding dashboard panels.
 

@@ -202,8 +202,8 @@
           <tr><td><code>kalita-core</code></td><td>Чистый автомат (<code>Idle</code>, <code>Asking</code>, <code>Running</code>), формат <code>journal.jsonl</code>, планировщик <code>plan</code>, санитайзер <code>sanitize</code>, порты <code>Wire</code>/<code>Model</code>/<code>Executor</code>. Без I/O, часов и async.</td><td><span class="pill done">v0.1–0.5 · готово</span></td></tr>
           <tr><td><code>kalita-host</code></td><td>Цикл одного пира, журнал, <code>bash</code>-раннер (своя группа, <code>$HOME</code>/<code>$KALITA_WORK</code>, без <code>key_env</code>), шлюз <code>manual</code>, <code>clean</code>, защищённый вызов <code>git worktree</code>, транспорт <code>0600</code> Unix-сокета брокера (UID + PGID).</td><td><span class="pill">v0.2–0.5+</span></td></tr>
           <tr><td><code>kalita-provider</code></td><td>Anthropic Messages, OpenAI Responses, Chat Completions, конвертация <code>portable()</code> и общий HTTP/SSE транспорт <code>Model</code> с повторами и отменой за 200 мс.</td><td><span class="pill done">v0.4–0.5 · готово</span></td></tr>
-          <tr><td><code>kalita-memory</code></td><td>Шардированный append-only JSONL граф проекта, детерминированный офлайн-поиск на safe Rust (якоря, BM25/триграммы, 1–2 шага) и CLI <code>kalita mem graph</code>.</td><td><span class="pill">v0.6</span></td></tr>
-          <tr><td><code>kalita-tui</code></td><td>Безрамочный поток в Alternate Screen; владеет <code>UiEvent</code> (обёртка <code>kalita_core::Event</code> + плоские DTO), без зависимости от <code>host</code>, <code>memory</code> и <code>team</code>.</td><td><span class="pill">v0.7+</span></td></tr>
+          <tr><td><code>kalita-memory</code></td><td>Шардированный append-only JSONL граф проекта, детерминированный офлайн-поиск на safe Rust (якоря, BM25/триграммы, 1–2 шага) и CLI <code>kalita mem graph</code>.</td><td><span class="pill done">v0.6 · готово</span></td></tr>
+          <tr><td><code>kalita-tui</code></td><td>Безрамочный поток в Alternate Screen; владеет <code>UiEvent</code> (обёртка <code>kalita_core::Event</code> + плоские DTO), без зависимости от <code>host</code>, <code>memory</code> и <code>team</code>.</td><td><span class="pill done">v0.7 · готово</span></td></tr>
           <tr><td><code>kalita-team</code></td><td>Чистая библиотека (зависит только от <code>kalita-core</code>, без I/O, часов и async): свёртка единого WAL <code>team.jsonl</code>, жизненный цикл пиров, FIFO-слоты и доска запуска.</td><td><span class="pill">v2.0</span></td></tr>
           <tr><td><code>kalita</code></td><td>Точка входа: конфиги, склейка крейтов, диспетчер RPC брокера, координатор команд <code>v2.0</code> и тонкие CLI брокера <code>kalita-mem</code>/<code>kalita-team</code> (multicall <code>argv[0]</code> / доп. <code>[[bin]]</code>).</td><td><span class="pill">v0.5 / v2.0</span></td></tr>
         </tbody>
@@ -445,7 +445,7 @@ pub enum Event {
 
 <footer>
   <div class="wrap foot-inner">
-    <span>Kalita · <code>v0.1–v0.5</code> готово · <code>v0.6–v1.0</code> память и TUI · <code>v2.0</code> SMAT · <code>v2.1</code> навыки и стандарты экосистемы</span>
+    <span>Kalita · <code>v0.1–v0.7</code> готово · <code>v0.8–v1.0</code> инспекция TUI и релиз · <code>v2.0</code> SMAT · <code>v2.1</code> навыки и стандарты экосистемы</span>
     <div class="foot-links"><a href="../DOCTRINE.ru.md">Доктрина</a><a href="../ROADMAP.ru.md">План развития</a><a href="memory.ru.md">Графовая память</a><a href="team.ru.md">Команды агентов</a></div>
   </div>
 </footer>

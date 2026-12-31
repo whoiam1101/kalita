@@ -22,7 +22,7 @@ English | [Русский](README.ru.md)
 
 An economical and reliable coding agent for the terminal, written in Rust. Early stage: the core, host execution
 engine and Unix-socket broker, all three API formats, project graph memory (`kalita-memory`), `manual` approval gate,
-and headless `kalita` CLI are ready.
+borderless Alternate Screen TUI (`kalita-tui`), and headless `kalita` CLI are ready.
 
 > **Inspired by [Freehand](https://arxiv.org/abs/2612.02442) and [SMAT](https://arxiv.org/abs/2612.34628):** one `bash`
 > tool, own memory, and a meter instead of dozens of tools and fixed workflows, plus
@@ -43,12 +43,12 @@ inside the project folder.
 | Crate | Purpose | Status |
 |---|---|---|
 | [`kalita-core`](crates/kalita-core) | State machine, journal format, unloading rule, sanitizer, contracts | ready |
-| [`kalita-host`](crates/kalita-host) | Journal on disk, command runner, config trust, manual gate, clean, hardened git, broker | in progress (`v0.6.0` broker, hardened git, and `clean --memory` ready) |
+| [`kalita-host`](crates/kalita-host) | Journal on disk, command runner, config trust, manual gate, clean, hardened git, broker | in progress (`v0.7.0` user `[tui]` config, branch lookup, replay, and `work/out` tailing ready) |
 | [`kalita-provider`](crates/kalita-provider) | Anthropic, Responses, Chat formats, `portable()`, and HTTP/SSE transport | ready |
 | [`kalita-memory`](crates/kalita-memory) | Project graph memory, hybrid search, and terminal graph views | ready |
 | `kalita-team` | Pure self-managing team & board fold (`v2.0.0`) | planned |
-| `kalita-tui` | Interface | planned |
-| [`kalita`](crates/kalita) | Binary | in progress (`v0.6.0` headless CLI, `kalita-mem`, `kalita mem`, and `kalita clean` ready) |
+| [`kalita-tui`](crates/kalita-tui) | Borderless Alternate Screen TUI, DEC 2026 renderer, composer, and 0-FPS runtime | in progress (`v0.7.0` foundation ready) |
+| [`kalita`](crates/kalita) | Binary | in progress (`v0.7.0` interactive TUI, headless CLI, `kalita-mem`, `kalita mem`, and `kalita clean` ready) |
 
 Inside the core:
 
@@ -94,5 +94,5 @@ Run `just` to see all commands from the [`justfile`](justfile).
 [lic-badge]: https://img.shields.io/badge/license-Apache--2.0-4fb3e8?style=flat-square
 [rust-badge]: https://img.shields.io/badge/rust-edition_2024-ff7a1a?style=flat-square&logo=rust&logoColor=white
 [safe-badge]: https://img.shields.io/badge/unsafe-forbidden-0d1b2a?style=flat-square
-[ver-badge]: https://img.shields.io/badge/version-0.6.1-14405f?style=flat-square
+[ver-badge]: https://img.shields.io/badge/version-0.7.0-14405f?style=flat-square
 [os-badge]: https://img.shields.io/badge/platform-Linux_%7C_macOS-28415a?style=flat-square
