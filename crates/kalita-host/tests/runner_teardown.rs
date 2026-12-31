@@ -100,10 +100,10 @@ fn is_reparented_zombie(pid: Pid) -> bool {
     let Some(state) = parts.next() else {
         return false;
     };
-    let Some(ppid) = parts.next() else {
+    let Some(parent_pid) = parts.next() else {
         return false;
     };
-    state.starts_with('Z') && ppid != std::process::id().to_string()
+    state.starts_with('Z') && parent_pid != std::process::id().to_string()
 }
 
 #[test]
